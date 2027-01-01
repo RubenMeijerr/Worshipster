@@ -1,4 +1,4 @@
-# Golflengte
+# Worshipster
 
 Muziek-tijdlijnspel met je eigen Spotify-playlist, voor privégebruik. Geen fysieke kaartjes, server of dependencies.
 

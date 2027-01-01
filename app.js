@@ -60,7 +60,7 @@ async function run(label, task) {
 
 /* ---------- Schermen ---------- */
 
-const header = (...extra) => h('header', {}, h('h1', {}, 'Golflengte'), h('div', { class: 'row' }, extra));
+const header = (...extra) => h('header', {}, h('h1', {}, 'Worshipster'), h('div', { class: 'row' }, extra));
 
 function loginScreen() {
   const input = h('input', { id: 'client', value: sp.getClientId(), autocomplete: 'off', spellcheck: 'false', required: true });

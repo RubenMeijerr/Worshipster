@@ -170,7 +170,7 @@ function connectBrowser() {
     setTimeout(() => fail('De Spotify-speler in deze browser reageert niet. Kies een ander apparaat.'), 20_000);
     window.onSpotifyWebPlaybackSDKReady = () => {
       player = new window.Spotify.Player({
-        name: 'Golflengte',
+        name: 'Worshipster',
         volume: 0.8,
         getOAuthToken: (cb) => accessToken().then(cb, () => {}),
       });
