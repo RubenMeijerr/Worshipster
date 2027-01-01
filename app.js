@@ -2,7 +2,7 @@ import * as sp from './spotify.js';
 import * as rules from './game.js';
 import { guessIsRight } from './guess.js';
 import { hostRoom, newCode, cleanCode } from './net.js';
-import { h, button, header, toast, show, dial, where, miniLines, scores, verdictText, winText, tint, timer, tuner, elapsed, winLights } from './ui.js';
+import { h, button, header, toast, show, dial, where, miniLines, scores, verdictText, timer, elapsed, fly, cover, roseButton, winScreen } from './ui.js';
 import qrcode from './vendor/qrcode.mjs';
 import { resolveYear, saveYear } from './years.js';
 
@@ -36,7 +36,7 @@ let playing = false;
 let started = false; // is het huidige nummer al gestart?
 let stealing = null; // team dat een kaapplek kiest
 let fixing = false;   // jaar aan het verbeteren
-let revealedAt = 0;   // voor de animatie van de naald
+let revealedAt = 0;   // start van de onthulling
 let deadline = null;  // einde van de beurttijd
 let left = null;      // resterende seconden op de klok
 let room = null;     // { code, ready, net } als telefoons mee kunnen doen
@@ -128,7 +128,7 @@ function playlistScreen() {
   const fill = () => list.replaceChildren(...(playlists ?? [])
     .filter((p) => p.name.toLowerCase().includes(filter.toLowerCase()))
     .map((p) => h('li', {}, h('button', { type: 'button', onclick: () => pickPlaylist(p) },
-      p.image ? h('img', { src: p.image, alt: '', loading: 'lazy' }) : h('span', { class: 'noimg' }),
+      cover(p.image),
       h('span', {}, h('strong', {}, p.name), h('small', {}, [p.total != null && `${p.total} nummers`, p.owner].filter(Boolean).join(', ')))))));
   fill();
   const link = h('input', { id: 'link', placeholder: 'https://open.spotify.com/playlist/…' });
@@ -278,7 +278,7 @@ function viewFor(team) {
     ...view,
     key: `${game.turn}-${game.deck.length}`,
     target: game.target, turn: game.turn, phase: game.phase, slot: game.slot, steal: game.steal, winners: game.winners,
-    teams: game.teams.map(({ name, jokers, cards }) => ({ name, jokers, cards: cards.map(({ year, title, artist, image }) => ({ year, title, artist, image })) })),
+    teams: game.teams.map(({ name, jokers, cards }) => ({ name, jokers, cards: cards.map(({ year, title, artist, image, n }) => ({ year, title, artist, image, n })) })),
     track: shown ? { year: t.year, title: t.title, artist: t.artist, image: t.image } : null,
     winner: shown ? rules.cardWinner(game) : null,
     named: shown && game.named,
@@ -485,6 +485,7 @@ const reveal = () => run('Jaar opzoeken…', async () => {
   setClock(0);
   game.current.year = await resolveYear(game.current);
   game.phase = 'reveal';
+  scrollTo(0, 0);
   game.named = guessIsRight(game.guess, game.current);
   revealedAt = Date.now();
   stealing = null;
@@ -504,23 +505,24 @@ function quit() {
 
 function teamDial(team) {
   const turn = game.teams.indexOf(team);
-  const mark = (slot, i) => ({ slot, name: game.teams[i].name, team: i });
+  const mark = (slot, i) => ({ slot, name: game.teams[i].name, thief: i !== turn, key: game.deck.length });
   const marks = [];
   let piece = null;
   if (game.phase === 'listen') piece = mark(game.slot, turn);
   else if (game.slot !== null) marks.push(mark(game.slot, turn));
   if (game.steal) marks.push(mark(game.steal.slot, game.steal.team));
   else if (stealing !== null) piece = mark(null, stealing);
-  return dial(team.cards, { piece, marks, canPick: (i) => !busy && (stealing === null || i !== game.slot), pick: chooseSlot });
+  const fresh = game.phase === 'reveal' && { card: game.current, won: rules.cardWinner(game) !== null };
+  return dial(team.cards, { piece, marks, fresh, canPick: (i) => !busy && (stealing === null || i !== game.slot), pick: chooseSlot });
 }
 
 const playButton = (props = {}) => button(playing ? 'Pauze' : 'Speel af', () => togglePlay(false), { disabled: Boolean(busy), ...props });
-const bigPlay = () => playButton({ class: playing ? 'play on' : 'play' });
+const bigPlay = () => roseButton(playing, () => togglePlay(false), { disabled: Boolean(busy) });
 
 const listenScreen = (team) => [
-  h('div', { class: 'panel tune' }, bigPlay(),
+  h('div', { class: 'tune' }, bigPlay(),
     h('div', {}, timer(left),
-      h('h2', {}, h('span', { class: 'team', style: tint(game.turn) }, team.name), ', waar hoort dit nummer?'),
+      h('h2', {}, team.name, ', waar hoort dit nummer?'),
       h('p', {}, 'Luister en zet de kaart op de goede plek.'),
       started && button('Vanaf het begin', () => togglePlay(true), { class: 'quiet' }))),
   h('h3', {}, `Tijdlijn van ${team.name}`),
@@ -534,7 +536,7 @@ const listenScreen = (team) => [
 function stealScreen(team) {
   const thief = game.steal && game.teams[game.steal.team];
   return [
-    h('div', { class: 'panel tune' }, bigPlay(),
+    h('div', { class: 'tune' }, bigPlay(),
       h('div', {}, timer(left),
         h('h2', {}, stealing !== null ? `${game.teams[stealing].name}, kies een andere plek` : thief ? `${thief.name} kaapt mee` : 'Wil iemand kapen?'),
         h('p', {}, `${game.slot === null ? `${team.name} koos geen plek. ` : ''}Kapen kost 1 joker. Zat ${team.name} fout en jij goed, dan is de kaart van jou.`),
@@ -570,10 +572,11 @@ function revealScreen(team) {
   const winner = rules.cardWinner(game);
   const g = game.guess;
   return [
-    h('div', { class: 'panel', style: elapsed(revealedAt) }, tuner(t.year),
+    h('h3', {}, `Tijdlijn van ${team.name}`), teamDial(team),
+    h('div', { class: 'answer', style: elapsed(revealedAt) },
       h('div', { class: 'after' },
         h('div', { class: 'reveal' },
-          t.image && h('img', { src: t.image, alt: '' }),
+          t.image && cover(t.image),
           h('div', {}, h('p', { class: 'year' }, t.year), h('h2', {}, t.title), h('p', {}, t.artist))),
         h('p', { class: winner === null ? 'verdict' : 'verdict good', role: 'status' }, verdictText(winner, game.turn, game.teams)),
         (g?.title || g?.artist) && h('p', {}, `${team.name} gokte: ${g.title || '?'} van ${g.artist || '?'}`),
@@ -583,14 +586,13 @@ function revealScreen(team) {
           render();
         }, { 'aria-pressed': String(game.named) })),
         yearFix(t))),
-    h('div', { class: 'after', style: elapsed(revealedAt) }, h('h3', {}, `Tijdlijn van ${team.name}`), teamDial(team)),
     h('div', { class: 'bar' }, button('Volgende beurt', next, { class: 'primary' }), playButton()),
   ];
 }
 
 function gameScreen() {
   if (game.phase === 'over') {
-    return [header(), winLights(game.winners), h('h2', { class: 'big' }, winText(game.winners, game.teams)),
+    return [header(), winScreen(game.winners, game.teams, game.target),
       !game.current && h('p', {}, 'Alle nummers uit de playlist zijn op.'),
       scores(game.teams, game.target, -1),
       game.winners.map((i) => dial(game.teams[i].cards)),
@@ -621,6 +623,7 @@ function render() {
   }
   const screen = !sp.loggedIn() ? loginScreen() : game ? gameScreen() : playlist ? setupScreen() : playlistScreen();
   show(app, screen);
+  fly(app, game?.phase === 'reveal' ? revealedAt : 0);
   broadcast();
 }
 

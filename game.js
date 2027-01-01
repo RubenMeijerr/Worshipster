@@ -74,6 +74,7 @@ export function endTurn(g) {
   if (g.named) g.teams[g.turn].jokers = Math.min(MAX_JOKERS, g.teams[g.turn].jokers + 1);
   if (winner !== null) {
     const { cards } = g.teams[winner];
+    g.current.n = cards.length; // volgorde van winnen, voor het raam
     cards.push(g.current);
     cards.sort((a, b) => a.year - b.year);
     if (cards.length >= g.target) return finish(g);

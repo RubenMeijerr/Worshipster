@@ -1,6 +1,6 @@
 // Scherm van een medespeler. Kent alleen wat het hoofdscherm stuurt; geen Spotify-login nodig.
 import { joinRoom, cleanCode } from './net.js';
-import { h, button, header, toast, show, dial, where, miniLines, scores, verdictText, winText, jokerText, tint, timer, tuner, elapsed, winLights } from './ui.js';
+import { h, button, header, toast, show, dial, where, miniLines, scores, verdictText, jokerText, timer, elapsed, fly, cover, winScreen } from './ui.js';
 
 const app = document.getElementById('app');
 const code = cleanCode(new URLSearchParams(location.search).get('kamer'));
@@ -53,7 +53,7 @@ function turnScreen(me) {
   const myTurn = view.you === view.turn;
   const canSteal = view.phase === 'steal' && !myTurn && !view.steal && me.jokers > 0 && !view.busy;
   const play = button(view.playing ? 'Pauze' : 'Speel af', () => send('play'), { disabled: view.busy });
-  const mark = (slot, i) => ({ slot, name: view.teams[i].name, team: i });
+  const mark = (slot, i) => ({ slot, name: view.teams[i].name, thief: i !== view.turn, key: view.key });
   const marks = [];
   let piece = null;
   if (view.phase === 'listen' && myTurn) piece = mark(view.slot, view.turn);
@@ -61,21 +61,20 @@ function turnScreen(me) {
   if (view.steal) marks.push(mark(view.steal.slot, view.steal.team));
   else if (canSteal) piece = mark(stealSlot, view.you);
   const teamDial = dial(team.cards, {
-    piece, marks,
+    piece, marks, fresh: view.track && { card: view.track, won: view.winner !== null },
     canPick: (i) => !view.busy && (myTurn || i !== view.slot),
     pick: (slot) => { if (myTurn) send('slot', { slot }); else { stealSlot = slot; render(); } },
   });
-  const name = h('span', { class: 'team', style: tint(view.turn) }, team.name);
   const bar = (...buttons) => h('div', { class: 'bar' }, buttons);
   const lines = [h('h3', {}, myTurn ? 'Jouw tijdlijn' : `Tijdlijn van ${team.name}`), teamDial];
   const own = [!myTurn && [h('h3', {}, 'Jouw tijdlijn'), dial(me.cards)], miniLines(view.teams, [view.turn, view.you])];
 
   if (view.phase === 'listen') {
     return [h('div', { class: 'intro' }, timer(left),
-      h('h2', {}, myTurn ? 'Jij bent aan de beurt' : [name, ' is aan de beurt']),
+      h('h2', {}, myTurn ? 'Jij bent aan de beurt' : `${team.name} is aan de beurt`),
       h('p', {}, !myTurn ? 'Luister mee. Straks kun je kapen als je denkt dat de plek fout is.'
         : 'Luister en zet de kaart op de goede plek.')),
-    lines, myTurn && h('div', { class: 'panel' }, guessFields()),
+    lines, myTurn && h('div', { class: 'guess' }, guessFields()),
     myTurn && h('div', { class: 'row' }, button('Ander nummer (1 joker)', () => send('skip'), { disabled: me.jokers < 1 || view.busy })),
     own, myTurn && bar(button(view.slot === null ? 'Kies eerst een plek' : `Zet vast: ${where(team.cards, view.slot)}`, () => { sendGuess(); send('lock'); }, { class: 'primary', disabled: view.slot === null || view.busy }), play)];
   }
@@ -89,13 +88,13 @@ function turnScreen(me) {
     myTurn && bar(button('Onthul', () => send('reveal'), { class: 'primary', disabled: view.busy }))];
   }
   const t = view.track;
-  return [h('div', { class: 'panel', style: elapsed(revealedAt) }, tuner(t.year),
+  return [lines, h('div', { class: 'answer', style: elapsed(revealedAt) },
     h('div', { class: 'after' },
-      h('div', { class: 'reveal' }, t.image && h('img', { src: t.image, alt: '' }),
+      h('div', { class: 'reveal' }, t.image && cover(t.image),
         h('div', {}, h('p', { class: 'year' }, t.year), h('h2', {}, t.title), h('p', {}, t.artist))),
       h('p', { class: view.winner === null ? 'verdict' : 'verdict good', role: 'status' }, verdictText(view.winner, view.turn, view.teams)),
       view.named && h('p', {}, `${team.name} wist titel en artiest: 1 joker erbij.`))),
-  h('div', { class: 'after', style: elapsed(revealedAt) }, lines, own),
+  own,
   myTurn && bar(button('Volgende beurt', () => send('next'), { class: 'primary' }), play)];
 }
 
@@ -104,7 +103,7 @@ function render() {
   if (!view) return show(app, [header(), bar]);
   const me = view.teams[view.you];
   if (!me) return show(app, [header(), bar, joinScreen()]);
-  const top = header(h('strong', { class: 'team', style: tint(view.you) }, me.name), view.lobby && button('Wissel', () => send('leave')));
+  const top = header(h('strong', {}, me.name), view.lobby && button('Wissel', () => send('leave')));
   if (view.lobby) {
     return show(app, [top, bar, h('section', {}, h('h2', {}, 'Je doet mee'),
       h('p', {}, 'Wacht tot het spel start op het hoofdscherm.'),
@@ -116,7 +115,8 @@ function render() {
   }
   const over = view.phase === 'over';
   show(app, [top, bar, scores(view.teams, view.target, over ? -1 : view.turn),
-    over ? [winLights(view.winners), h('h2', { class: 'big' }, winText(view.winners, view.teams)), h('h3', {}, `Jouw tijdlijn, ${jokerText(me.jokers)} over`), dial(me.cards), miniLines(view.teams, [view.you])] : turnScreen(me)].flat(3));
+    over ? [winScreen(view.winners, view.teams, view.target), h('h3', {}, `Jouw tijdlijn, ${jokerText(me.jokers)} over`), dial(me.cards), miniLines(view.teams, [view.you])] : turnScreen(me)].flat(3));
+  fly(app, view.phase === 'reveal' ? revealedAt : 0);
 }
 
 render();
@@ -135,7 +135,7 @@ if (code.length !== 5) {
         return;
       }
       if (data.type !== 'view') return;
-      if (data.view.phase === 'reveal' && (view?.phase !== 'reveal' || view.key !== data.view.key)) revealedAt = Date.now();
+      if (data.view.phase === 'reveal' && (view?.phase !== 'reveal' || view.key !== data.view.key)) { revealedAt = Date.now(); scrollTo(0, 0); }
       view = data.view;
       status = '';
       if (view.key !== turnKey) { turnKey = view.key; guess = { title: '', artist: '' }; stealSlot = null; }
