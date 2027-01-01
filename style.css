@@ -162,6 +162,39 @@ button[aria-pressed=true] { background: var(--text); color: var(--ink); }
   .slot.filled { flex-basis: 6.9rem; padding: 0 .25rem; }
   .slot .piece { gap: .4rem; font-size: 1rem; }
 }
+/* Laptop, tv en beamer: alles groeit mee met het scherm en past zo veel mogelijk zonder scrollen */
+@media (min-width: 64rem) and (min-height: 36rem) {
+  html { font-size: clamp(14px, min(1.15vw, 1.84vh), 48px); }
+  main { max-width: 96rem; padding-block: .6rem 0; }
+  header { margin-bottom: .6rem; }
+  .scores { margin-bottom: .7rem; }
+  .scores li { max-width: none; }
+  .scores strong { font-size: 1.25rem; }
+  .panel { padding: .9rem 1.6rem; }
+  .bar { padding-block: .6rem; }
+  .timeline { margin-bottom: .6rem; }
+  .tuner { height: 3.8rem; margin-bottom: .9rem; }
+  .after .card { max-width: 7.2rem; }
+  .after .slot.filled { flex-basis: 7.2rem; }
+  h3 { margin-top: .8rem; }
+  .play { width: 7.5rem; font-size: 1.3rem; }
+  .tray p { max-width: none; font-size: 1.2rem; }
+  .card { flex: 1 1 8.5rem; min-width: 4.9rem; max-width: 8.5rem; }
+  .what { font-size: .95rem; }
+  .slot { flex: 0 1 1rem; }
+  .slot.open { flex: 1 1 5rem; min-width: 3.3rem; padding: 0 .2rem; }
+  .slot.open button { padding: .1rem; font-size: .95rem; }
+  .slot.filled { flex: 0 0 8.5rem; }
+  .panel > .after { display: grid; grid-template-columns: 1.2fr 1fr; column-gap: 2rem; align-content: start; }
+  .panel > .after > * { grid-column: 2; justify-self: start; }
+  .panel > .after > .reveal { grid-area: 1 / 1 / span 6; }
+  .reveal img { width: 11rem; }
+  .year { font-size: 6rem; }
+  .verdict { font-size: 1.6rem; margin-top: 0; }
+  .minis { display: grid; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); gap: 0 1.5rem; margin-top: .4rem; }
+  .minis h3 { grid-column: 1 / -1; margin: 0; }
+  .mini strong { flex-basis: auto; max-width: 8rem; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before { animation: none !important; }
   .lights { display: none; }
