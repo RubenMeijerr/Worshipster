@@ -107,6 +107,12 @@ function pickPlaylist(p) {
   scrollTo(0, 0);
   render();
   refreshDevices();
+  warmUpEarly();
+}
+
+// De speler moet klaarstaan vóór de eerste tik op Speel af, anders weigert een iPad het geluid.
+function warmUpEarly() {
+  if (settings.device === 'browser') sp.warmUp('browser').catch(() => {}); // fouten komen bij het afspelen vanzelf in beeld
 }
 
 function openLink(text) {
@@ -509,7 +515,7 @@ document.addEventListener('visibilitychange', () => { if (game) keepAwake(); });
 function newTurn() {
   peek = null;
   if (started && playing) sp.pause().catch(() => {});
-  playing = started = false;
+  playing = started = ready = false;
   setClock(0);
   stealing = null;
   save('gl.game', game);
@@ -519,6 +525,7 @@ function newTurn() {
   render();
 }
 
+let ready = false; // nummer staat klaar, maar het geluid moet nog met een tik starten
 async function togglePlay(restart) {
   if (busy) return;
   const track = game.current;
@@ -527,13 +534,16 @@ async function togglePlay(restart) {
       await sp.pause();
       playing = false;
     } else {
-      await sp.play(settings.device, started && !restart ? undefined : track.uri);
+      await sp.play(settings.device, (started || ready) && !restart ? undefined : track.uri);
       if (track !== game?.current) return;
       if (!started && game.phase === 'listen') setClock(settings.timer);
       playing = started = true;
       keepAwake();
     }
-  } catch (err) { toast(err.message); }
+  } catch (err) {
+    if (err.ready && track === game?.current) ready = true;
+    toast(err.message);
+  }
   render();
 }
 
@@ -691,4 +701,5 @@ try {
   await sp.handleRedirect();
 } catch (err) { toast(err.message); }
 render();
+if (sp.loggedIn() && game) warmUpEarly();
 if (sp.loggedIn() && load('gl.room', null)) openRoom(load('gl.room', null));

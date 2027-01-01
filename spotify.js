@@ -197,23 +197,45 @@ function connectBrowser() {
 
 export const warmUp = (device) => (device === 'browser' ? connectBrowser() : Promise.resolve(device));
 
+// iPad en iPhone laten geluid alleen toe vanuit een tik. Elke tik geeft de speler daarom toestemming, tot er echt muziek klinkt.
+let heard = false;
+document.addEventListener('click', () => { if (!heard) player?.activateElement(); }, true);
+
+// Spotify meldt ook succes als de browser het geluid tegenhoudt. Dus: kijken of het nummer echt loopt.
+async function confirmPlaying() {
+  let state = null;
+  for (let i = 0; i < 12; i++) {
+    state = await player.getCurrentState();
+    if (state && !state.paused) { heard = true; return true; }
+    if (state && i === 4) player.resume().catch(() => {}); // geladen maar stil: zelf op play drukken
+    await wait(300);
+  }
+  return state ? false : null; // null: er staat hier niets klaar
+}
+
 // Zonder uri: hervatten.
 export async function play(device, uri) {
-  if (device === 'browser') player?.activateElement(); // moet direct in de klik gebeuren (iOS)
+  const here = device === 'browser';
+  if (here) player?.activateElement(); // moet direct in de klik gebeuren (iOS)
+  const resumed = here && player && !uri; // idem
+  if (resumed) player.resume().catch(() => {});
   const id = await warmUp(device);
   const request = () => api(`/me/player/play?device_id=${encodeURIComponent(id)}`, {
     method: 'PUT', body: uri ? { uris: [uri], position_ms: 0 } : undefined,
   });
-  try {
-    await request();
-  } catch (err) {
-    if (err.status === 404 && device === 'browser') { // net aangemeld apparaat is soms nog niet bekend
-      await wait(1500);
-      return request();
+  let ok = resumed ? await confirmPlaying() : null;
+  if (ok === null) {
+    try {
+      await request();
+    } catch (err) {
+      if (err.status === 404 && !here) throw new Error('Apparaat niet gevonden. Open Spotify daar even en probeer opnieuw.');
+      if (err.status !== 404) throw err;
+      await wait(1500); // net aangemeld apparaat is soms nog niet bekend
+      await request();
     }
-    if (err.status === 404) throw new Error('Apparaat niet gevonden. Open Spotify daar even en probeer opnieuw.');
-    throw err;
+    ok = !here || await confirmPlaying();
   }
+  if (!ok) throw Object.assign(new Error('Het nummer staat klaar, maar dit apparaat houdt het geluid tegen. Tik hier nog een keer op Speel af.'), { ready: true });
 }
 
 export async function pause() {
