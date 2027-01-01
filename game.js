@@ -24,6 +24,7 @@ function draw(g) {
   g.current = g.deck.shift() ?? null;
   g.slot = null;
   g.steal = null;
+  g.guess = null;
   g.phase = 'listen';
   if (!g.current) finish(g);
 }

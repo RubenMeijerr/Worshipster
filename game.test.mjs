@@ -4,6 +4,8 @@ import * as r from './game.js';
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 const { cleanTitle, earliestYear } = await import('./years.js');
 
+const { guessIsRight } = await import('./guess.js');
+
 const cards = (...years) => years.map((year) => ({ id: String(year), year }));
 const start = (deck, extra) => r.createGame({ names: ['A', 'B'], deck: cards(...deck), target: 3, jokers: 1, ...extra });
 
@@ -58,4 +60,11 @@ test('titels opschonen en vroegste jaar kiezen', () => {
   assert.equal(cleanTitle('Nacht (In de stad)'), 'Nacht (In de stad)');
   const rec = (title, name, date) => ({ title, 'artist-credit': [{ name }], 'first-release-date': date });
   assert.equal(earliestYear([rec('Lied', 'Bänd', '1999-01-01'), rec('Lied', 'Band', '1975'), rec('Lied', 'Ander', '1950'), rec('Lied', 'Band', '')], 'Lied', 'Band'), 1975);
+});
+
+test('titel en artiest raden, met typefouten', () => {
+  const track = { title: 'Zomeravond (Live) - Remastered 2011', artist: 'De Testband, Gast' };
+  assert.ok(guessIsRight({ title: 'zomeravont', artist: 'testband' }, track));
+  assert.ok(!guessIsRight({ title: 'Winterdag', artist: 'De Testband' }, track));
+  assert.ok(!guessIsRight({ title: 'Zomeravond', artist: '' }, track));
 });

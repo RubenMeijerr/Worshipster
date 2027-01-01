@@ -83,6 +83,13 @@ button[aria-pressed=true] { background: var(--ink); color: #fff; }
 .slot .stolen { background: #2d6f8f; }
 .slot .mine::before, .slot .stolen::before { display: none; }
 
+.room { border-block: 1px solid var(--line); padding-bottom: .6rem; margin: 1rem 0; }
+.room h3 { margin-top: 1rem; }
+.qr { width: 11rem; height: 11rem; border-radius: .5rem; image-rendering: pixelated; margin-right: .6rem; }
+.code { font-size: 2.2rem; font-weight: 700; letter-spacing: .12em; line-height: 1.1; margin: 0 0 .3rem; }
+.join { margin-top: 2.5rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+.panel.single { grid-template-columns: 1fr; }
+
 #toast { position: fixed; inset: auto 1rem 1rem; margin: auto; max-width: 34rem; background: var(--ink); color: #fff; border-left: .4rem solid var(--needle); border-radius: .5rem; padding: .9rem 1.1rem; z-index: 5; }
 
 @media (max-width: 42rem) {

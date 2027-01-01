@@ -1,10 +1,13 @@
 import * as sp from './spotify.js';
 import * as rules from './game.js';
 import { CLIENT_ID } from './config.js';
+import { guessIsRight } from './guess.js';
+import { hostRoom, newCode, cleanCode } from './net.js';
+import { h, button, header, toast, show, dial, scores, verdictText, winText } from './ui.js';
+import qrcode from './vendor/qrcode.mjs';
 import { resolveYear, saveYear } from './years.js';
 
 const app = document.getElementById('app');
-const toastEl = document.getElementById('toast');
 const load = (key, fallback) => JSON.parse(localStorage.getItem(key) || 'null') ?? fallback;
 const save = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 
@@ -19,30 +22,10 @@ let playing = false;
 let started = false; // is het huidige nummer al gestart?
 let stealing = null; // team dat een kaapplek kiest
 let namedIt = false;
+let room = null;     // { code, ready, net } als telefoons mee kunnen doen
+let showRoom = false; // QR-code tonen tijdens het spel
 
 /* ---------- Hulpjes ---------- */
-
-// Alle tekst gaat via textContent: playlistnamen en titels zijn invoer van buiten.
-function h(tag, props = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (v == null || v === false) continue;
-    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k === 'value' || k === 'checked') el[k] = v;
-    else el.setAttribute(k, v === true ? '' : v);
-  }
-  el.append(...children.flat().filter((c) => c != null && c !== false));
-  return el;
-}
-const button = (label, onclick, props = {}) => h('button', { type: 'button', onclick, ...props }, label);
-
-let toastTimer;
-function toast(message) {
-  toastEl.textContent = message;
-  toastEl.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { toastEl.hidden = true; }, 7000);
-}
 
 async function run(label, task) {
   if (busy) return;
@@ -59,9 +42,9 @@ async function run(label, task) {
   }
 }
 
-/* ---------- Schermen ---------- */
+const update = (key, value) => { settings[key] = value; save('gl.settings', settings); };
 
-const header = (...extra) => h('header', {}, h('h1', {}, 'Worshipster'), h('div', { class: 'row' }, extra));
+/* ---------- Schermen ---------- */
 
 function loginScreen() {
   const input = h('input', { id: 'client', value: sp.getClientId(), autocomplete: 'off', spellcheck: 'false', required: true });
@@ -71,6 +54,7 @@ function loginScreen() {
     if (!/^[0-9a-f]{32}$/i.test(id)) return toast('Een Client ID bestaat uit 32 letters en cijfers.');
     run('Naar Spotify…', () => sp.login(id));
   };
+  const joinCode = h('input', { id: 'code', type: 'text', maxlength: 7, autocomplete: 'off', autocapitalize: 'characters' });
   const ownApp = [
       h('ol', {},
         h('li', {}, 'Maak een app op ', h('a', { href: 'https://developer.spotify.com/dashboard', target: '_blank', rel: 'noopener' }, 'developer.spotify.com/dashboard'), ' en kies Web API en Web Playback SDK.'),
@@ -89,7 +73,14 @@ function loginScreen() {
       CLIENT_ID
         ? [button('Inloggen met Spotify', () => run('Naar Spotify…', () => sp.login(CLIENT_ID)), { class: 'primary' }),
           h('details', {}, h('summary', {}, 'Eigen Spotify-app gebruiken'), ownApp)]
-        : ownApp),
+        : ownApp,
+      h('form', { class: 'join', onsubmit: (e) => {
+        e.preventDefault();
+        const code = cleanCode(joinCode.value);
+        if (code.length !== 5) return toast('De code bestaat uit 5 tekens.');
+        location.assign(`${sp.redirectUri}?kamer=${code}`);
+      } }, h('label', { for: 'code' }, 'Meedoen met iemand anders? Vul de code in'),
+      h('div', { class: 'row' }, joinCode, h('button', {}, 'Meedoen')))),
   ];
 }
 
@@ -147,7 +138,6 @@ async function refreshDevices() {
 }
 
 function setupScreen() {
-  const update = (key, value) => { settings[key] = value; save('gl.settings', settings); };
   const number = (key, label, min, max) => h('div', {}, h('label', { for: key }, label),
     h('input', { id: key, type: 'number', min, max, value: settings[key],
       onchange: (e) => { update(key, Math.min(max, Math.max(min, parseInt(e.target.value, 10) || min))); e.target.value = settings[key]; } }));
@@ -158,9 +148,13 @@ function setupScreen() {
       h('fieldset', { disabled: Boolean(busy) },
         h('legend', {}, 'Teams of spelers'),
         settings.names.map((name, i) => h('div', { class: 'row' },
-          h('input', { value: name, maxlength: 24, 'aria-label': `Naam ${i + 1}`, onchange: (e) => { settings.names[i] = e.target.value.trim() || `Team ${i + 1}`; update('names', settings.names); } }),
-          settings.names.length > 1 && button('Weg', () => { settings.names.splice(i, 1); update('names', settings.names); render(); }, { 'aria-label': `Verwijder ${name}` }))),
-        settings.names.length < 8 && button('Team toevoegen', () => { settings.names.push(`Team ${settings.names.length + 1}`); update('names', settings.names); render(); })),
+          h('input', { id: `team-${i}`, type: 'text', value: name, maxlength: 24, 'aria-label': `Naam ${i + 1}`,
+            oninput: (e) => { settings.names[i] = e.target.value; broadcast(); },
+            onchange: (e) => { fixNames(); e.target.value = settings.names[i]; broadcast(); } }),
+          players(i) > 0 && h('small', {}, players(i) === 1 ? '1 telefoon' : `${players(i)} telefoons`),
+          settings.names.length > 1 && button('Weg', () => removeTeam(i), { 'aria-label': `Verwijder ${name}` }))),
+        settings.names.length < 8 && button('Team toevoegen', () => { settings.names.push(`Team ${settings.names.length + 1}`); fixNames(); render(); })),
+      roomPanel(),
       h('div', { class: 'cols' }, number('target', 'Kaarten om te winnen', 3, 20), number('jokers', 'Jokers bij de start', 0, rules.MAX_JOKERS)),
       h('label', { for: 'device' }, 'Muziek afspelen op'),
       h('div', { class: 'row' },
@@ -178,7 +172,150 @@ function setupScreen() {
   ];
 }
 
+/* ---------- Meespelen met telefoons ---------- */
+
+const players = (team) => (room?.net ? [...room.net.conns].filter((c) => c.team === team).length : 0);
+
+// Lege en dubbele namen voorkomen; telefoons vinden hun team na verversen terug op naam.
+function fixNames() {
+  const seen = new Set();
+  settings.names = settings.names.map((raw, i) => {
+    const base = raw.trim() || `Team ${i + 1}`;
+    let name = base;
+    for (let n = 2; seen.has(name.toLowerCase()); n++) name = `${base} ${n}`;
+    seen.add(name.toLowerCase());
+    return name;
+  });
+  save('gl.settings', settings);
+}
+
+function removeTeam(i) {
+  settings.names.splice(i, 1);
+  for (const c of room?.net?.conns ?? []) {
+    if (c.team === i) c.team = null;
+    else if (c.team > i) c.team--;
+  }
+  save('gl.settings', settings);
+  render();
+}
+
+function openRoom(code = newCode()) {
+  const mine = room = { code, ready: false, net: null };
+  save('gl.room', code);
+  render();
+  hostRoom(code, {
+    ready() { mine.ready = true; render(); },
+    message: onPhone,
+    leave() { render(); },
+    error: toast,
+  }).then((net) => {
+    if (room === mine) mine.net = net; else net.close();
+  }, (err) => { closeRoom(); toast(err.message); });
+}
+
+function closeRoom() {
+  room?.net?.close();
+  room = null;
+  showRoom = false;
+  localStorage.removeItem('gl.room');
+  render();
+}
+
+function roomPanel() {
+  if (!room) {
+    return h('div', { class: 'room' }, h('h3', {}, 'Meespelen op eigen telefoon'),
+      h('p', {}, 'Spelers scannen een code en doen mee vanaf hun eigen scherm. Zij hebben geen Spotify nodig.'),
+      button('Laat spelers meedoen', () => openRoom()));
+  }
+  const url = `${sp.redirectUri}?kamer=${room.code}`;
+  const qr = qrcode(0, 'M');
+  qr.addData(url);
+  qr.make();
+  return h('div', { class: 'room' }, h('h3', {}, 'Scan om mee te doen'),
+    h('div', { class: 'row' },
+      h('img', { class: 'qr', src: qr.createDataURL(6, 24), alt: `QR-code voor kamer ${room.code}` }),
+      h('div', {}, h('p', { class: 'code' }, room.code),
+        h('p', { class: 'hint' }, room.ready ? 'Of open het spel en vul deze code in. Houd dit scherm open tijdens het spelen.' : 'Kamer openen…'),
+        h('div', { class: 'row' },
+          button('Kopieer link', () => navigator.clipboard.writeText(url).then(() => toast('Link gekopieerd.'), () => toast(url))),
+          button('Sluit kamer', closeRoom)))));
+}
+
+// Wat telefoons te zien krijgen. Het huidige nummer gaat pas mee na de onthulling.
+function viewFor(team) {
+  const view = { you: team, lobby: !game, busy: Boolean(busy), playing };
+  if (!game) return { ...view, key: 'lobby', teams: settings.names.map((name) => ({ name })) };
+  const shown = game.phase === 'reveal';
+  const t = game.current;
+  return {
+    ...view,
+    key: `${game.turn}-${game.deck.length}`,
+    target: game.target, turn: game.turn, phase: game.phase, slot: game.slot, steal: game.steal, winners: game.winners,
+    teams: game.teams.map(({ name, jokers, cards }) => ({ name, jokers, cards: cards.map(({ year, title, artist }) => ({ year, title, artist })) })),
+    track: shown ? { year: t.year, title: t.title, artist: t.artist } : null,
+    winner: shown ? rules.cardWinner(game) : null,
+    namedIt: shown && namedIt,
+  };
+}
+
+function broadcast() {
+  for (const conn of room?.net?.conns ?? []) {
+    const view = viewFor(conn.team ?? null);
+    const text = JSON.stringify(view);
+    if (conn.last === text || !conn.open) continue;
+    conn.last = text;
+    conn.send({ type: 'view', view });
+  }
+}
+
+function joinTeam(conn, rawName, back) {
+  const name = String(rawName ?? '').trim().slice(0, 24);
+  const names = game ? game.teams.map((t) => t.name) : settings.names;
+  let i = names.findIndex((n) => n.toLowerCase() === name.toLowerCase());
+  if (i < 0 && !game && name && !busy) {
+    // Eerst een ongebruikte "Team 1"-plek vullen, anders een team erbij.
+    i = names.findIndex((n, k) => /^Team \d+$/.test(n) && !players(k));
+    if (i < 0 && names.length < 8) i = names.length;
+    if (i >= 0) { names[i] = name; fixNames(); }
+  }
+  if (i < 0) {
+    if (!back) conn.send({ type: 'error', text: game ? 'Het spel is al bezig. Sluit je aan bij een team.' : 'Er is nu geen plek. Sluit je aan bij een team.' });
+    return;
+  }
+  conn.team = i;
+}
+
+// Telefoons mogen alleen wat hun team op dat moment mag.
+function onPhone(conn, msg) {
+  if (msg.type === 'join') joinTeam(conn, msg.name, msg.back);
+  else if (msg.type === 'leave' && !game) conn.team = null;
+  else if (game && conn.team != null && !busy) {
+    const myTurn = conn.team === game.turn;
+    const size = game.teams[game.turn].cards.length;
+    const slotOk = Number.isInteger(msg.slot) && msg.slot >= 0 && msg.slot <= size;
+    const { phase } = game;
+    if (msg.type === 'steal') {
+      if (phase === 'steal' && !game.steal && slotOk && msg.slot !== game.slot && rules.canSteal(game, conn.team)) {
+        stealing = conn.team;
+        chooseSlot(msg.slot);
+      }
+    } else if (myTurn) {
+      if (msg.type === 'slot' && phase === 'listen' && slotOk) chooseSlot(msg.slot);
+      else if (msg.type === 'lock' && phase === 'listen' && game.slot !== null) {
+        const text = (v) => String(v ?? '').slice(0, 100);
+        game.guess = { title: text(msg.guess?.title), artist: text(msg.guess?.artist) };
+        lock();
+      } else if (msg.type === 'skip' && phase === 'listen' && game.teams[game.turn].jokers > 0) { rules.skip(game); newTurn(); }
+      else if (msg.type === 'reveal' && phase === 'steal') reveal();
+      else if (msg.type === 'next' && phase === 'reveal') next();
+      else if (msg.type === 'play' && phase !== 'over') togglePlay(false);
+    }
+  }
+  render();
+}
+
 function startGame() {
+  fixNames();
   // Meteen in de klik verbinden, zodat de speler klaar is bij de eerste beurt.
   sp.warmUp(settings.device).catch((err) => toast(err.message));
   run('Nummers ophalen…', async () => {
@@ -190,11 +327,11 @@ function startGame() {
         ? new Error('Spotify geeft de nummers van deze playlist niet vrij. Kopieer ze naar een eigen playlist.')
         : err;
     }
-    const next = rules.createGame({ names: settings.names, target: settings.target, jokers: settings.jokers, deck: rules.shuffle(tracks) });
+    const fresh = rules.createGame({ names: settings.names, target: settings.target, jokers: settings.jokers, deck: rules.shuffle(tracks) });
     busy = 'Beginjaren opzoeken…';
     render();
-    for (const team of next.teams) team.cards[0].year = await resolveYear(team.cards[0], settings.lookup);
-    game = next;
+    for (const team of fresh.teams) team.cards[0].year = await resolveYear(team.cards[0], settings.lookup);
+    game = fresh;
     newTurn();
   });
 }
@@ -237,9 +374,22 @@ function chooseSlot(i) {
   render();
 }
 
+function lock() {
+  game.phase = 'steal';
+  if (!game.teams.some((_, i) => rules.canSteal(game, i))) return reveal();
+  save('gl.game', game);
+  render();
+}
+
+function next() {
+  rules.endTurn(game, namedIt);
+  newTurn();
+}
+
 const reveal = () => run('Jaar opzoeken…', async () => {
   game.current.year = await resolveYear(game.current, settings.lookup);
   game.phase = 'reveal';
+  namedIt = guessIsRight(game.guess, game.current);
   stealing = null;
   save('gl.game', game);
 });
@@ -248,34 +398,20 @@ function quit() {
   if (game.phase !== 'over' && !confirm('Dit spel stoppen?')) return;
   if (playing) sp.pause().catch(() => {});
   playing = started = false;
+  update('names', game.teams.map((t) => t.name));
   game = null;
   localStorage.removeItem('gl.game');
   render();
 }
 
-function dial(team) {
-  const picking = game.phase === 'listen' || stealing !== null;
-  const slot = (i) => {
-    const mine = game.slot === i;
-    const stolen = game.steal?.slot === i;
-    const open = picking && !busy && !(stealing !== null && mine);
-    const [a, b] = [team.cards[i - 1], team.cards[i]];
-    const where = !a ? `vóór ${b.year}` : !b ? `na ${a.year}` : `tussen ${a.year} en ${b.year}`;
-    return h('li', { class: 'slot' }, button(
-      mine ? team.name : stolen ? game.teams[game.steal.team].name : '',
-      () => chooseSlot(i),
-      { disabled: !open, class: mine ? 'mine' : stolen ? 'stolen' : '', 'aria-label': `Plaats ${where}`, 'aria-pressed': String(mine || stolen) }));
-  };
-  return h('ol', { class: 'dial' }, slot(0), team.cards.flatMap((c, i) => [
-    h('li', { class: 'card' }, h('b', {}, c.year), h('span', {}, c.title), h('small', {}, c.artist)),
-    slot(i + 1),
-  ]));
-}
-
-function scores() {
-  return h('ul', { class: 'scores' }, game.teams.map((t, i) =>
-    h('li', { class: i === game.turn && game.phase !== 'over' ? 'active' : '' },
-      h('strong', {}, t.name), h('span', {}, `${t.cards.length} van ${game.target}`), h('small', {}, `${t.jokers} ${t.jokers === 1 ? 'joker' : 'jokers'}`))));
+function teamDial(team) {
+  const picking = (game.phase === 'listen' || stealing !== null) && !busy;
+  return dial(team.cards, {
+    mine: game.slot, mineName: team.name,
+    steal: game.steal?.slot, stealName: game.steal && game.teams[game.steal.team].name,
+    canPick: (i) => picking && !(stealing !== null && i === game.slot),
+    pick: chooseSlot,
+  });
 }
 
 function listenPanel(team) {
@@ -287,12 +423,7 @@ function listenPanel(team) {
       h('h2', {}, `${team.name}, waar hoort dit nummer?`),
       h('p', {}, game.slot === null ? 'Luister en kies hieronder een plek op je tijdlijn.' : 'Plek gekozen. Je kunt nog wisselen.'),
       h('div', { class: 'row' },
-        button('Zet vast', () => {
-          game.phase = 'steal';
-          if (!game.teams.some((_, i) => rules.canSteal(game, i))) return reveal();
-          save('gl.game', game);
-          render();
-        }, { class: 'primary', disabled: game.slot === null || Boolean(busy) }),
+        button('Zet vast', lock, { class: 'primary', disabled: game.slot === null || Boolean(busy) }),
         button('Ander nummer (1 joker)', () => { rules.skip(game); newTurn(); }, { disabled: team.jokers < 1 || Boolean(busy) }),
         button('Speelt niet af? Vervang gratis', () => { rules.replaceTrack(game); newTurn(); }, { class: 'quiet', disabled: Boolean(busy) }))));
 }
@@ -329,31 +460,32 @@ function revealPanel(team) {
       h('h2', {}, t.title),
       h('p', {}, t.artist),
       h('p', { class: winner === null ? 'verdict' : 'verdict good', role: 'status' },
-        winner === null ? 'Mis. Niemand krijgt deze kaart.' : winner === game.turn ? `Goed! De kaart is voor ${team.name}.` : `Gekaapt! De kaart is voor ${game.teams[winner].name}.`),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: namedIt, onchange: (e) => { namedIt = e.target.checked; } }),
+        verdictText(winner, game.turn, game.teams)),
+      (game.guess?.title || game.guess?.artist) && h('p', {}, `${team.name} gokte: ${game.guess.title || '?'} van ${game.guess.artist || '?'}`),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: namedIt, onchange: (e) => { namedIt = e.target.checked; broadcast(); } }),
         h('span', {}, `${team.name} wist titel en artiest (+1 joker, maximaal ${rules.MAX_JOKERS})`)),
       h('div', { class: 'row' }, h('label', { for: 'year' }, 'Jaar verbeteren'), h('input', { id: 'year', type: 'number', value: t.year, onchange: fix })),
       h('div', { class: 'row' },
-        button('Volgende beurt', () => { rules.endTurn(game, namedIt); newTurn(); }, { class: 'primary' }),
+        button('Volgende beurt', next, { class: 'primary' }),
         button(playing ? 'Pauze' : 'Speel af', () => togglePlay(false)))));
 }
 
 function gameScreen() {
   const team = game.teams[game.turn];
   if (game.phase === 'over') {
-    const names = game.winners.map((i) => game.teams[i].name).join(' en ');
-    return [header(), scores(), h('section', {},
-      h('h2', { class: 'big' }, `${names} ${game.winners.length > 1 ? 'winnen' : 'wint'}!`),
+    return [header(), scores(game.teams, game.target, -1), h('section', {},
+      h('h2', { class: 'big' }, winText(game.winners, game.teams)),
       !game.current && h('p', {}, 'Alle nummers uit de playlist zijn op.'),
-      game.winners.map((i) => dial(game.teams[i])),
+      game.winners.map((i) => teamDial(game.teams[i])),
       button('Nieuw spel', quit, { class: 'primary' }))];
   }
   return [
-    header(button('Stop spel', quit)),
-    scores(),
+    header(button('Telefoons', () => { showRoom = !showRoom; if (showRoom && !room) openRoom(); render(); }, { 'aria-pressed': String(showRoom) }), button('Stop spel', quit)),
+    showRoom && roomPanel(),
+    scores(game.teams, game.target, game.turn),
     game.phase === 'listen' ? listenPanel(team) : game.phase === 'steal' ? stealPanel() : revealPanel(team),
     h('h3', {}, `Tijdlijn van ${team.name}`),
-    dial(team),
+    teamDial(team),
   ];
 }
 
@@ -370,13 +502,12 @@ function render() {
     return;
   }
   const screen = !sp.loggedIn() ? loginScreen() : game ? gameScreen() : playlist ? setupScreen() : playlistScreen();
-  const scroll = app.querySelector('.dial')?.scrollLeft ?? 0;
-  app.replaceChildren(...screen.filter(Boolean));
-  const dialEl = app.querySelector('.dial');
-  if (dialEl) dialEl.scrollLeft = scroll;
+  show(app, screen);
+  broadcast();
 }
 
 try {
   await sp.handleRedirect();
 } catch (err) { toast(err.message); }
 render();
+if (sp.loggedIn() && load('gl.room', null)) openRoom(load('gl.room', null));

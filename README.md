@@ -13,6 +13,10 @@ Je hebt Spotify Premium nodig. Laat je iemand anders inloggen, voeg die dan toe 
 ## Online spelen (ook op je telefoon)
 Zet GitHub Pages aan (Settings > Pages, branch `main`) en voeg `https://rubenmeijerr.github.io/Worshipster/` toe als Redirect URI in je Spotify-app.
 
+## Meespelen op eigen telefoon
+Kies bij het instellen **Laat spelers meedoen**. Anderen scannen de QR-code of vullen de code in; zij hebben geen Spotify nodig.
+De muziek speelt op het hoofdscherm. Houd dat open. De telefoons verbinden via de gratis openbare server van PeerJS.
+
 ## Spelregels
 - Elk team begint met één kaart. Luister en kies waar het nummer op je tijdlijn hoort.
 - Goed: je houdt de kaart. Wie als eerste het ingestelde aantal kaarten heeft, wint.
