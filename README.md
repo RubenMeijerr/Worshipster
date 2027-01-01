@@ -6,7 +6,7 @@ Muziek-tijdlijnspel met je eigen Spotify-playlist, voor privégebruik. Geen fysi
 1. Start het spel in deze map: `python3 -m http.server 8000 --bind 127.0.0.1` (Windows: `py` in plaats van `python3`).
 2. Open **http://127.0.0.1:8000/** (niet `localhost`, dat weigert Spotify).
 3. Maak een app op https://developer.spotify.com/dashboard met Web API en Web Playback SDK. Gebruik als Redirect URI `http://127.0.0.1:8000/`.
-4. Plak de Client ID in het spel en log in.
+4. Zet de Client ID in `config.js`. Spelers hoeven dan alleen op Inloggen met Spotify te klikken. Laat je hem leeg, dan vraagt het spel erom.
 
 Je hebt Spotify Premium nodig. Laat je iemand anders inloggen, voeg die dan toe bij User Management (maximaal 5 accounts). Medespelers hoeven niet in te loggen.
 

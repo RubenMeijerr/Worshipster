@@ -29,6 +29,8 @@ input, select { font: inherit; color: inherit; width: 100%; min-width: 0; min-he
 .check input { width: 1.4rem; min-height: 1.4rem; flex: none; accent-color: var(--press); margin: .05rem 0 0; }
 fieldset { border: 0; padding: 0; margin: 0 0 1.25rem; }
 legend { font-weight: 600; padding: 0; margin-bottom: .25rem; }
+details { margin-top: 2rem; }
+summary { cursor: pointer; padding: .6rem 0; }
 form > button { margin-top: .8rem; }
 
 button { font: inherit; font-weight: 600; color: var(--ink); background: var(--panel); border: 1px solid var(--soft); border-radius: .5rem; min-height: 2.75rem; padding: .4rem 1rem; cursor: pointer; }

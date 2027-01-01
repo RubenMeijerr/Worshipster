@@ -1,5 +1,6 @@
 import * as sp from './spotify.js';
 import * as rules from './game.js';
+import { CLIENT_ID } from './config.js';
 import { resolveYear, saveYear } from './years.js';
 
 const app = document.getElementById('app');
@@ -70,11 +71,7 @@ function loginScreen() {
     if (!/^[0-9a-f]{32}$/i.test(id)) return toast('Een Client ID bestaat uit 32 letters en cijfers.');
     run('Naar Spotify…', () => sp.login(id));
   };
-  return [
-    header(),
-    h('section', { class: 'narrow' },
-      h('h2', {}, 'Hoor het nummer, vind het jaar'),
-      h('p', {}, 'Een muziekspel met je eigen Spotify-playlist. Koppel eerst eenmalig je Spotify-account.'),
+  const ownApp = [
       h('ol', {},
         h('li', {}, 'Maak een app op ', h('a', { href: 'https://developer.spotify.com/dashboard', target: '_blank', rel: 'noopener' }, 'developer.spotify.com/dashboard'), ' en kies Web API en Web Playback SDK.'),
         h('li', {}, 'Vul daar als Redirect URI precies dit in:', h('code', {}, sp.redirectUri)),
@@ -82,7 +79,17 @@ function loginScreen() {
       location.hostname === 'localhost' && h('p', { class: 'warn' }, 'Spotify accepteert “localhost” niet. ',
         h('a', { href: location.href.replace('localhost', '127.0.0.1') }, 'Open het spel via 127.0.0.1')),
       h('form', { onsubmit: submit }, h('label', { for: 'client' }, 'Client ID'), input,
-        h('button', { class: 'primary' }, 'Inloggen met Spotify'))),
+        h('button', { class: CLIENT_ID ? '' : 'primary' }, CLIENT_ID ? 'Inloggen met eigen app' : 'Inloggen met Spotify')),
+  ];
+  return [
+    header(),
+    h('section', { class: 'narrow' },
+      h('h2', {}, 'Hoor het nummer, vind het jaar'),
+      h('p', {}, 'Een muziekspel met je eigen Spotify-playlist. Je hebt Spotify Premium nodig.'),
+      CLIENT_ID
+        ? [button('Inloggen met Spotify', () => run('Naar Spotify…', () => sp.login(CLIENT_ID)), { class: 'primary' }),
+          h('details', {}, h('summary', {}, 'Eigen Spotify-app gebruiken'), ownApp)]
+        : ownApp),
   ];
 }
 

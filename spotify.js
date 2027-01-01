@@ -1,3 +1,5 @@
+import { CLIENT_ID } from './config.js';
+
 const API = 'https://api.spotify.com/v1';
 const ACCOUNTS = 'https://accounts.spotify.com';
 const SCOPES = [
@@ -7,7 +9,7 @@ const SCOPES = [
 ].join(' ');
 
 export const redirectUri = location.origin + location.pathname.replace(/index\.html$/, '');
-export const getClientId = () => localStorage.getItem('gl.client') || '';
+export const getClientId = () => localStorage.getItem('gl.client') || CLIENT_ID;
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const b64url = (bytes) =>
