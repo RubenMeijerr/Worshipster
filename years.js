@@ -1,5 +1,5 @@
 // Spotify geeft het jaar van het álbum. Bij remasters en verzamelalbums klopt dat niet,
-// dus zoeken we bij MusicBrainz de eerste uitgave op. Eigen correcties gaan altijd voor.
+// dus zoeken we bij MusicBrainz de eerste uitgave op.
 const KEY = 'gl.years';
 const cache = JSON.parse(localStorage.getItem(KEY) || '{}');
 const pending = new Map();
@@ -26,7 +26,7 @@ export function earliestYear(recordings, title, artist) {
   return years.length ? Math.min(...years) : null;
 }
 
-export function saveYear(id, year) {
+function saveYear(id, year) {
   cache[id] = year;
   localStorage.setItem(KEY, JSON.stringify(cache));
 }

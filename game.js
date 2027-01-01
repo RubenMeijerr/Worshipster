@@ -61,12 +61,7 @@ export function skip(g) {
   draw(g);
 }
 
-// Gratis vervangen, voor nummers die niet willen afspelen.
-export function replaceTrack(g) {
-  if (g.phase === 'listen') draw(g);
-}
-
-// Pas hier verandert er iets aan de tijdlijnen, zodat het jaar tijdens de onthulling nog te corrigeren is.
+// Pas hier verandert er iets aan de tijdlijnen: de onthulling laat eerst de oude tijdlijn zien.
 export function endTurn(g) {
   if (g.phase !== 'reveal') return;
   const winner = cardWinner(g);

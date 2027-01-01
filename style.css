@@ -282,9 +282,6 @@ body.playing .hud-top .warn { width: 100%; }
 .minor { display: flex; flex-wrap: wrap; justify-content: center; gap: .1rem 1.1rem; }
 body.playing .minor button:not([aria-pressed=true]), body.playing .minor button:not([aria-pressed=true]):hover:not(:disabled) { background: none; box-shadow: none; color: #ffe9c4; font-size: .95rem; padding: .4rem .2rem; min-height: 2.75rem; text-decoration: underline; text-underline-offset: .25em; text-shadow: 0 1px 3px #1a0a2e; }
 body.playing .minor button:disabled { color: #bda3c4; background: none; box-shadow: none; }
-body.playing .minor form { display: flex; flex-wrap: wrap; gap: .3rem .6rem; align-items: center; justify-content: center; }
-body.playing .minor form .hint { display: none; }
-body.playing .minor .row { margin: 0; } body.playing .minor input { width: 7rem; flex: none; color: #4a1f3d; border-radius: .7rem; border: 0; }
 .hud-bottom.reveal { justify-items: stretch; }
 body.playing .answer { display: grid; gap: .6rem; justify-items: center; }
 body.playing .verdict { font-size: clamp(1.3rem, 5.4vw, 2rem); line-height: 1.1; text-align: center; margin: 0; color: #ffc2b0; text-shadow: 0 .1em 0 #3a1749, 0 0 .6em #3a1749; }

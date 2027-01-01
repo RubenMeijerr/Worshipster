@@ -5,7 +5,7 @@ import { guessIsRight } from './guess.js';
 import { hostRoom, newCode, cleanCode } from './net.js';
 import { h, button, header, toast, show, dial, where, miniLines, scores, verdictText, timer, elapsed, fly, cover, roseButton, winScreen, winText } from './ui.js';
 import qrcode from './vendor/qrcode.mjs';
-import { resolveYear, saveYear } from './years.js';
+import { resolveYear } from './years.js';
 
 const app = document.getElementById('app');
 const load = (key, fallback) => JSON.parse(localStorage.getItem(key) || 'null') ?? fallback;
@@ -36,7 +36,6 @@ let busy = '';      // tekst zolang er iets loopt
 let playing = false;
 let started = false; // is het huidige nummer al gestart?
 let stealing = null; // team dat een kaapplek kiest
-let fixing = false;   // jaar aan het verbeteren
 let revealedAt = 0;   // start van de onthulling
 let deadline = null;  // einde van de beurttijd
 let left = null;      // resterende seconden op de klok
@@ -457,8 +456,7 @@ function hudBottom(team) {
       h('div', { class: 'acts' }, playHud(), button(game.slot === null ? 'Kies een plek' : 'Zet vast', lock, { class: 'primary', disabled: game.slot === null || wait })),
       h('div', { class: 'minor' },
         started && button('Vanaf het begin', () => togglePlay(true)),
-        button('Ander nummer (1 joker)', () => { rules.skip(game); newTurn(); }, { disabled: team.jokers < 1 || wait }),
-        button('Nummer speelt niet', () => { rules.replaceTrack(game); newTurn(); }, { disabled: wait, title: 'Ander nummer zonder joker' }))];
+        button('Ander nummer (1 joker)', () => { rules.skip(game); newTurn(); }, { disabled: team.jokers < 1 || wait }))];
   }
   if (game.phase === 'steal') {
     const thief = game.steal && game.teams[game.steal.team];
@@ -477,8 +475,7 @@ function hudBottom(team) {
     trackCard(t, (g?.title || g?.artist) && h('small', {}, `Gok: ${g.title || '?'} van ${g.artist || '?'}`)),
     h('div', { class: 'acts' }, playHud(), button('Volgende beurt', next, { class: 'primary' })),
     h('div', { class: 'minor' },
-      button(game.named ? `${team.name} krijgt 1 joker` : 'Titel en artiest goed? +1 joker', () => { game.named = !game.named; save('gl.game', game); render(); }, { 'aria-pressed': String(game.named) }),
-      yearFix(t)));
+      button(game.named ? `${team.name} krijgt 1 joker` : 'Titel en artiest goed? +1 joker', () => { game.named = !game.named; save('gl.game', game); render(); }, { 'aria-pressed': String(game.named) })));
 }
 
 /* ---------- Spel ---------- */
@@ -512,7 +509,7 @@ document.addEventListener('visibilitychange', () => { if (game) keepAwake(); });
 function newTurn() {
   peek = null;
   if (started && playing) sp.pause().catch(() => {});
-  playing = started = fixing = false;
+  playing = started = false;
   setClock(0);
   stealing = null;
   save('gl.game', game);
@@ -610,8 +607,7 @@ const listenScreen = (team) => [
   h('h3', {}, `Tijdlijn van ${team.name}`),
   teamDial(team),
   h('div', { class: 'row' },
-    button('Ander nummer (1 joker)', () => { rules.skip(game); newTurn(); }, { disabled: team.jokers < 1 || Boolean(busy) }),
-    button('Nummer speelt niet? Sla over zonder joker', () => { rules.replaceTrack(game); newTurn(); }, { class: 'quiet', disabled: Boolean(busy) })),
+    button('Ander nummer (1 joker)', () => { rules.skip(game); newTurn(); }, { disabled: team.jokers < 1 || Boolean(busy) })),
   h('div', { class: 'bar' }, button(game.slot === null ? 'Kies eerst een plek' : `Zet vast: ${where(team.cards, game.slot)}`, lock, { class: 'primary', disabled: game.slot === null || Boolean(busy) })),
 ];
 
@@ -631,24 +627,6 @@ function stealScreen(team) {
   ];
 }
 
-function yearFix(track) {
-  if (!fixing) return button('Klopt dit jaar niet?', () => { fixing = true; render(); document.getElementById('year').focus(); }, { class: 'quiet' });
-  const input = h('input', { id: 'year', type: 'number', inputmode: 'numeric', value: track.year });
-  const submit = (e) => {
-    e.preventDefault();
-    const year = parseInt(input.value, 10);
-    if (!(year >= 1900 && year <= new Date().getFullYear() + 1)) return toast('Vul een jaartal in, bijvoorbeeld 1998.');
-    track.year = year;
-    saveYear(track.id, year);
-    save('gl.game', game);
-    fixing = false;
-    render();
-  };
-  return h('form', { onsubmit: submit }, h('label', { for: 'year' }, 'Juiste jaar'),
-    h('div', { class: 'row' }, input, h('button', {}, 'Bewaar'), button('Annuleer', () => { fixing = false; render(); }, { class: 'quiet' })),
-    h('p', { class: 'hint' }, 'Het spel rekent de beurt opnieuw uit en onthoudt dit jaar.'));
-}
-
 function revealScreen(team) {
   const t = game.current;
   const winner = rules.cardWinner(game);
@@ -666,8 +644,7 @@ function revealScreen(team) {
           game.named = !game.named;
           save('gl.game', game);
           render();
-        }, { 'aria-pressed': String(game.named) })),
-        yearFix(t))),
+        }, { 'aria-pressed': String(game.named) })))),
     h('div', { class: 'bar' }, button('Volgende beurt', next, { class: 'primary' }), playButton()),
   ];
 }
