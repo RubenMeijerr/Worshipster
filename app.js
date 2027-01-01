@@ -3,7 +3,7 @@ import * as rules from './game.js';
 import { CLIENT_ID } from './config.js';
 import { guessIsRight } from './guess.js';
 import { hostRoom, newCode, cleanCode } from './net.js';
-import { h, button, header, toast, show, dial, scores, verdictText, winText } from './ui.js';
+import { h, button, header, toast, show, dial, scores, verdictText, winText, tint, timer, tuner, elapsed, winLights } from './ui.js';
 import qrcode from './vendor/qrcode.mjs';
 import { resolveYear, saveYear } from './years.js';
 
@@ -11,8 +11,9 @@ const app = document.getElementById('app');
 const load = (key, fallback) => JSON.parse(localStorage.getItem(key) || 'null') ?? fallback;
 const save = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 
-const settings = { names: ['Team 1', 'Team 2'], target: 10, jokers: 2, lookup: true, device: 'browser', ...load('gl.settings', {}) };
+const settings = { names: ['Team 1', 'Team 2'], target: 10, jokers: 2, lookup: true, timer: 0, device: 'browser', ...load('gl.settings', {}) };
 let game = load('gl.game', null);
+if (game) { game.guesses ??= {}; game.named ??= []; }
 let playlists = null;
 let playlist = null;
 let devices = [];
@@ -21,7 +22,10 @@ let busy = '';      // tekst zolang er iets loopt
 let playing = false;
 let started = false; // is het huidige nummer al gestart?
 let stealing = null; // team dat een kaapplek kiest
-let namedIt = false;
+let fixing = false;   // jaar aan het verbeteren
+let revealedAt = 0;   // voor de animatie van de naald
+let deadline = null;  // einde van de beurttijd
+let left = null;      // resterende seconden op de klok
 let room = null;     // { code, ready, net } als telefoons mee kunnen doen
 let showRoom = false; // QR-code tonen tijdens het spel
 
@@ -155,7 +159,10 @@ function setupScreen() {
           settings.names.length > 1 && button('Weg', () => removeTeam(i), { 'aria-label': `Verwijder ${name}` }))),
         settings.names.length < 8 && button('Team toevoegen', () => { settings.names.push(`Team ${settings.names.length + 1}`); fixNames(); render(); })),
       roomPanel(),
-      h('div', { class: 'cols' }, number('target', 'Kaarten om te winnen', 3, 20), number('jokers', 'Jokers bij de start', 0, rules.MAX_JOKERS)),
+      h('div', { class: 'cols' }, number('target', 'Kaarten om te winnen', 3, 20), number('jokers', 'Jokers bij de start', 0, rules.MAX_JOKERS),
+        h('div', {}, h('label', { for: 'limit' }, 'Tijd per beurt'),
+          h('select', { id: 'limit', onchange: (e) => update('timer', Number(e.target.value)) },
+            [0, 30, 45, 60].map((s) => h('option', { value: s, selected: settings.timer === s }, s ? `${s} seconden` : 'Geen limiet'))))),
       h('label', { for: 'device' }, 'Muziek afspelen op'),
       h('div', { class: 'row' },
         h('select', { id: 'device', onchange: (e) => { update('device', e.target.value); render(); } },
@@ -252,9 +259,9 @@ function viewFor(team) {
     key: `${game.turn}-${game.deck.length}`,
     target: game.target, turn: game.turn, phase: game.phase, slot: game.slot, steal: game.steal, winners: game.winners,
     teams: game.teams.map(({ name, jokers, cards }) => ({ name, jokers, cards: cards.map(({ year, title, artist }) => ({ year, title, artist })) })),
-    track: shown ? { year: t.year, title: t.title, artist: t.artist } : null,
+    track: shown ? { year: t.year, title: t.title, artist: t.artist, image: t.image } : null,
     winner: shown ? rules.cardWinner(game) : null,
-    namedIt: shown && namedIt,
+    named: shown ? game.named : [],
   };
 }
 
@@ -287,6 +294,7 @@ function joinTeam(conn, rawName, back) {
 
 // Telefoons mogen alleen wat hun team op dat moment mag.
 function onPhone(conn, msg) {
+  if (msg.type === 'guess') return takeGuess(conn.team, msg.guess);
   if (msg.type === 'join') joinTeam(conn, msg.name, msg.back);
   else if (msg.type === 'leave' && !game) conn.team = null;
   else if (game && conn.team != null && !busy) {
@@ -301,11 +309,8 @@ function onPhone(conn, msg) {
       }
     } else if (myTurn) {
       if (msg.type === 'slot' && phase === 'listen' && slotOk) chooseSlot(msg.slot);
-      else if (msg.type === 'lock' && phase === 'listen' && game.slot !== null) {
-        const text = (v) => String(v ?? '').slice(0, 100);
-        game.guess = { title: text(msg.guess?.title), artist: text(msg.guess?.artist) };
-        lock();
-      } else if (msg.type === 'skip' && phase === 'listen' && game.teams[game.turn].jokers > 0) { rules.skip(game); newTurn(); }
+      else if (msg.type === 'lock' && phase === 'listen' && game.slot !== null) lock();
+      else if (msg.type === 'skip' && phase === 'listen' && game.teams[game.turn].jokers > 0) { rules.skip(game); newTurn(); }
       else if (msg.type === 'reveal' && phase === 'steal') reveal();
       else if (msg.type === 'next' && phase === 'reveal') next();
       else if (msg.type === 'play' && phase !== 'over') togglePlay(false);
@@ -336,11 +341,46 @@ function startGame() {
   });
 }
 
+// Iedereen mag raden tot de onthulling. Wordt tijdens het typen verstuurd.
+function takeGuess(team, guess) {
+  if (!game || team == null || !['listen', 'steal'].includes(game.phase)) return;
+  const text = (v) => String(v ?? '').slice(0, 100);
+  game.guesses[team] = { title: text(guess?.title), artist: text(guess?.artist) };
+  save('gl.game', game);
+}
+
 /* ---------- Spel ---------- */
+
+function setClock(seconds) {
+  deadline = seconds ? Date.now() + seconds * 1000 : null;
+  tick();
+}
+
+function tick() {
+  const now = deadline === null ? null : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+  if (now !== left) {
+    left = now;
+    document.getElementById('timer')?.replaceWith(timer(left));
+    for (const c of room?.net?.conns ?? []) if (c.open) c.send({ type: 'tick', left });
+  }
+  if (now === 0 && !busy) {
+    deadline = null;
+    if (game?.phase === 'listen') lock();
+    else if (game?.phase === 'steal') reveal();
+  }
+}
+setInterval(tick, 250);
+
+// Het hoofdscherm mag niet uitvallen: dan stopt de muziek en raken telefoons los.
+function keepAwake() {
+  if (!document.hidden) navigator.wakeLock?.request('screen').catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { if (game) keepAwake(); });
 
 function newTurn() {
   if (started && playing) sp.pause().catch(() => {});
-  playing = started = namedIt = false;
+  playing = started = fixing = false;
+  setClock(0);
   stealing = null;
   save('gl.game', game);
   // Alvast opzoeken, zodat onthullen niet hoeft te wachten.
@@ -359,7 +399,9 @@ async function togglePlay(restart) {
     } else {
       await sp.play(settings.device, started && !restart ? undefined : track.uri);
       if (track !== game?.current) return;
+      if (!started && game.phase === 'listen') setClock(settings.timer);
       playing = started = true;
+      keepAwake();
     }
   } catch (err) { toast(err.message); }
   render();
@@ -376,20 +418,23 @@ function chooseSlot(i) {
 
 function lock() {
   game.phase = 'steal';
+  setClock(settings.timer && 15);
   if (!game.teams.some((_, i) => rules.canSteal(game, i))) return reveal();
   save('gl.game', game);
   render();
 }
 
 function next() {
-  rules.endTurn(game, namedIt);
+  rules.endTurn(game);
   newTurn();
 }
 
 const reveal = () => run('Jaar opzoeken…', async () => {
+  setClock(0);
   game.current.year = await resolveYear(game.current, settings.lookup);
   game.phase = 'reveal';
-  namedIt = guessIsRight(game.guess, game.current);
+  game.named = game.teams.flatMap((_, i) => (guessIsRight(game.guesses[i], game.current) ? [i] : []));
+  revealedAt = Date.now();
   stealing = null;
   save('gl.game', game);
 });
@@ -398,6 +443,7 @@ function quit() {
   if (game.phase !== 'over' && !confirm('Dit spel stoppen?')) return;
   if (playing) sp.pause().catch(() => {});
   playing = started = false;
+  setClock(0);
   update('names', game.teams.map((t) => t.name));
   game = null;
   localStorage.removeItem('gl.game');
@@ -407,85 +453,105 @@ function quit() {
 function teamDial(team) {
   const picking = (game.phase === 'listen' || stealing !== null) && !busy;
   return dial(team.cards, {
-    mine: game.slot, mineName: team.name,
-    steal: game.steal?.slot, stealName: game.steal && game.teams[game.steal.team].name,
+    mine: game.slot, mineName: team.name, mineTeam: game.teams.indexOf(team),
+    steal: game.steal?.slot, stealName: game.steal && game.teams[game.steal.team].name, stealTeam: game.steal?.team,
     canPick: (i) => picking && !(stealing !== null && i === game.slot),
     pick: chooseSlot,
   });
 }
 
-function listenPanel(team) {
-  return h('div', { class: 'panel' },
-    h('div', { class: 'radio' },
-      button(playing ? 'Pauze' : 'Speel af', () => togglePlay(false), { class: 'play', disabled: Boolean(busy) }),
-      started && button('Vanaf het begin', () => togglePlay(true))),
-    h('div', {},
-      h('h2', {}, `${team.name}, waar hoort dit nummer?`),
-      h('p', {}, game.slot === null ? 'Luister en kies hieronder een plek op je tijdlijn.' : 'Plek gekozen. Je kunt nog wisselen.'),
-      h('div', { class: 'row' },
-        button('Zet vast', lock, { class: 'primary', disabled: game.slot === null || Boolean(busy) }),
-        button('Ander nummer (1 joker)', () => { rules.skip(game); newTurn(); }, { disabled: team.jokers < 1 || Boolean(busy) }),
-        button('Speelt niet af? Vervang gratis', () => { rules.replaceTrack(game); newTurn(); }, { class: 'quiet', disabled: Boolean(busy) }))));
-}
+const playButton = (props = {}) => button(playing ? 'Pauze' : 'Speel af', () => togglePlay(false), { disabled: Boolean(busy), ...props });
+const bigPlay = () => playButton({ class: playing ? 'play on' : 'play' });
 
-function stealPanel() {
+const listenScreen = (team) => [
+  h('div', { class: 'panel tune' }, bigPlay(),
+    h('div', {}, timer(left),
+      h('h2', {}, h('span', { class: 'team', style: tint(game.turn) }, team.name), ', waar hoort dit nummer?'),
+      h('p', {}, game.slot === null ? 'Luister en kies een plek op je tijdlijn.' : 'Plek gekozen. Je kunt nog wisselen.'),
+      started && button('Vanaf het begin', () => togglePlay(true), { class: 'quiet' }))),
+  h('h3', {}, `Tijdlijn van ${team.name}`),
+  teamDial(team),
+  h('div', { class: 'row' },
+    button('Ander nummer (1 joker)', () => { rules.skip(game); newTurn(); }, { disabled: team.jokers < 1 || Boolean(busy) }),
+    button('Speelt niet af? Vervang gratis', () => { rules.replaceTrack(game); newTurn(); }, { class: 'quiet', disabled: Boolean(busy) })),
+  h('div', { class: 'bar' }, button('Zet vast', lock, { class: 'primary', disabled: game.slot === null || Boolean(busy) })),
+];
+
+function stealScreen(team) {
   const thief = game.steal && game.teams[game.steal.team];
-  return h('div', { class: 'panel' },
-    h('div', { class: 'radio' }, button(playing ? 'Pauze' : 'Speel af', () => togglePlay(false), { class: 'play', disabled: Boolean(busy) })),
-    h('div', {},
-      h('h2', {}, stealing !== null ? `${game.teams[stealing].name}, kies een andere plek` : thief ? `${thief.name} kaapt mee` : 'Wil iemand kapen?'),
-      h('p', {}, 'Kapen kost 1 joker. Zat het team aan de beurt fout en jij goed, dan krijg jij de kaart.'),
-      h('div', { class: 'row' },
-        !game.steal && game.teams.map((t, i) => rules.canSteal(game, i) &&
-          button(`${t.name} kaapt`, () => { stealing = stealing === i ? null : i; render(); }, { 'aria-pressed': String(stealing === i), disabled: Boolean(busy) })),
-        button(busy || 'Onthul', reveal, { class: 'primary', disabled: Boolean(busy) }))));
+  return [
+    h('div', { class: 'panel tune' }, bigPlay(),
+      h('div', {}, timer(left),
+        h('h2', {}, stealing !== null ? `${game.teams[stealing].name}, kies een andere plek` : thief ? `${thief.name} kaapt mee` : 'Wil iemand kapen?'),
+        h('p', {}, `${game.slot === null ? `${team.name} koos geen plek. ` : ''}Kapen kost 1 joker. Zat ${team.name} fout en jij goed, dan is de kaart van jou.`),
+        !game.steal && h('div', { class: 'row' }, game.teams.map((t, i) => rules.canSteal(game, i) &&
+          button(`${t.name} kaapt`, () => { stealing = stealing === i ? null : i; render(); }, { 'aria-pressed': String(stealing === i), disabled: Boolean(busy) }))))),
+    h('h3', {}, `Tijdlijn van ${team.name}`),
+    teamDial(team),
+    h('div', { class: 'bar' }, button(busy || 'Onthul', reveal, { class: 'primary', disabled: Boolean(busy) })),
+  ];
 }
 
-function revealPanel(team) {
-  const t = game.current;
-  const winner = rules.cardWinner(game);
-  const fix = (e) => {
-    const year = parseInt(e.target.value, 10);
-    if (year >= 1900 && year <= new Date().getFullYear() + 1) {
-      t.year = year;
-      saveYear(t.id, year);
-      save('gl.game', game);
-    }
+function yearFix(track) {
+  if (!fixing) return button('Klopt dit jaar niet?', () => { fixing = true; render(); document.getElementById('year').focus(); }, { class: 'quiet' });
+  const input = h('input', { id: 'year', type: 'number', inputmode: 'numeric', value: track.year });
+  const submit = (e) => {
+    e.preventDefault();
+    const year = parseInt(input.value, 10);
+    if (!(year >= 1900 && year <= new Date().getFullYear() + 1)) return toast('Vul een jaartal in, bijvoorbeeld 1998.');
+    track.year = year;
+    saveYear(track.id, year);
+    save('gl.game', game);
+    fixing = false;
     render();
   };
-  return h('div', { class: 'panel reveal' },
-    t.image && h('img', { src: t.image, alt: '' }),
-    h('div', {},
-      h('p', { class: 'year' }, t.year),
-      h('h2', {}, t.title),
-      h('p', {}, t.artist),
-      h('p', { class: winner === null ? 'verdict' : 'verdict good', role: 'status' },
-        verdictText(winner, game.turn, game.teams)),
-      (game.guess?.title || game.guess?.artist) && h('p', {}, `${team.name} gokte: ${game.guess.title || '?'} van ${game.guess.artist || '?'}`),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: namedIt, onchange: (e) => { namedIt = e.target.checked; broadcast(); } }),
-        h('span', {}, `${team.name} wist titel en artiest (+1 joker, maximaal ${rules.MAX_JOKERS})`)),
-      h('div', { class: 'row' }, h('label', { for: 'year' }, 'Jaar verbeteren'), h('input', { id: 'year', type: 'number', value: t.year, onchange: fix })),
-      h('div', { class: 'row' },
-        button('Volgende beurt', next, { class: 'primary' }),
-        button(playing ? 'Pauze' : 'Speel af', () => togglePlay(false)))));
+  return h('form', { onsubmit: submit }, h('label', { for: 'year' }, 'Juiste jaar'),
+    h('div', { class: 'row' }, input, h('button', {}, 'Bewaar'), button('Annuleer', () => { fixing = false; render(); }, { class: 'quiet' })),
+    h('p', { class: 'hint' }, 'Het spel rekent de beurt opnieuw uit en onthoudt dit jaar.'));
+}
+
+function revealScreen(team) {
+  const t = game.current;
+  const winner = rules.cardWinner(game);
+  const toggle = (i) => {
+    game.named = game.named.includes(i) ? game.named.filter((n) => n !== i) : [...game.named, i];
+    save('gl.game', game);
+    render();
+  };
+  const guesses = game.teams.flatMap(({ name }, i) => {
+    const g = game.guesses[i];
+    return g?.title || g?.artist ? [h('li', {}, `${name}: ${g.title || '?'} van ${g.artist || '?'}`)] : [];
+  });
+  return [
+    h('div', { class: 'panel', style: elapsed(revealedAt) }, tuner(t.year),
+      h('div', { class: 'after' },
+        h('div', { class: 'reveal' },
+          t.image && h('img', { src: t.image, alt: '' }),
+          h('div', {}, h('p', { class: 'year' }, t.year), h('h2', {}, t.title), h('p', {}, t.artist))),
+        h('p', { class: winner === null ? 'verdict' : 'verdict good', role: 'status' }, verdictText(winner, game.turn, game.teams)),
+        h('h3', {}, 'Wie wist titel en artiest? Goed is 1 joker erbij'),
+        guesses.length > 0 && h('ul', {}, guesses),
+        h('div', { class: 'row' }, game.teams.map(({ name }, i) => button(name, () => toggle(i), { 'aria-pressed': String(game.named.includes(i)) }))),
+        yearFix(t))),
+    h('div', { class: 'after', style: elapsed(revealedAt) }, h('h3', {}, `Tijdlijn van ${team.name}`), teamDial(team)),
+    h('div', { class: 'bar' }, button('Volgende beurt', next, { class: 'primary' }), playButton()),
+  ];
 }
 
 function gameScreen() {
-  const team = game.teams[game.turn];
   if (game.phase === 'over') {
-    return [header(), scores(game.teams, game.target, -1), h('section', {},
-      h('h2', { class: 'big' }, winText(game.winners, game.teams)),
+    return [header(), winLights(game.winners), h('h2', { class: 'big' }, winText(game.winners, game.teams)),
       !game.current && h('p', {}, 'Alle nummers uit de playlist zijn op.'),
+      scores(game.teams, game.target, -1),
       game.winners.map((i) => teamDial(game.teams[i])),
-      button('Nieuw spel', quit, { class: 'primary' }))];
+      h('div', { class: 'bar' }, button('Nieuw spel', quit, { class: 'primary' }))];
   }
+  const screen = { listen: listenScreen, steal: stealScreen, reveal: revealScreen }[game.phase];
   return [
-    header(button('Telefoons', () => { showRoom = !showRoom; if (showRoom && !room) openRoom(); render(); }, { 'aria-pressed': String(showRoom) }), button('Stop spel', quit)),
+    header(button('Telefoons', () => { showRoom = !showRoom; if (showRoom && !room) openRoom(); render(); }, { 'aria-pressed': String(showRoom) }), button('Stop', quit)),
     showRoom && roomPanel(),
     scores(game.teams, game.target, game.turn),
-    game.phase === 'listen' ? listenPanel(team) : game.phase === 'steal' ? stealPanel() : revealPanel(team),
-    h('h3', {}, `Tijdlijn van ${team.name}`),
-    teamDial(team),
+    screen(game.teams[game.turn]),
   ];
 }
 

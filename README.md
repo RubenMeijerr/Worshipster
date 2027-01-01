@@ -21,7 +21,8 @@ De muziek speelt op het hoofdscherm. Houd dat open. De telefoons verbinden via d
 - Elk team begint met één kaart. Luister en kies waar het nummer op je tijdlijn hoort.
 - Goed: je houdt de kaart. Wie als eerste het ingestelde aantal kaarten heeft, wint.
 - Een joker gebruik je om een nummer over te slaan of om te kapen: je kiest een andere plek op de tijdlijn van het team aan de beurt.
-- Titel en artiest geraden: één joker erbij.
-- Klopt een jaar niet? Verbeter het bij de onthulling. Het spel onthoudt dat.
+- Alle teams mogen titel en artiest raden. Allebei goed: één joker erbij (maximaal 5).
+- Een tijdslimiet per beurt is optioneel. Is de tijd om, dan telt de gekozen plek.
+- Klopt een jaar niet? Tik bij de onthulling op **Klopt dit jaar niet?**. Het spel onthoudt dat.
 
 Tests: `node --test`

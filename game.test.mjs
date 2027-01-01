@@ -17,10 +17,10 @@ test('plek klopt, ook bij gelijke jaren', () => {
 
 test('goede plek levert de kaart op en geeft de beurt door', () => {
   const g = start([1980, 1990, 2000, 2010]);
-  Object.assign(g, { slot: 1, phase: 'reveal' });
-  r.endTurn(g, true);
+  Object.assign(g, { slot: 1, phase: 'reveal', named: [0, 1] });
+  r.endTurn(g);
   assert.deepEqual(g.teams[0].cards.map((c) => c.year), [1980, 2000]);
-  assert.equal(g.teams[0].jokers, 2);
+  assert.deepEqual(g.teams.map((t) => t.jokers), [2, 2]);
   assert.equal(g.turn, 1);
   assert.equal(g.phase, 'listen');
 });
@@ -30,7 +30,7 @@ test('kapen wint alleen als het team aan de beurt fout zit en kost altijd een jo
     const g = start([1980, 1990, 2000, 2010]);
     Object.assign(g, { slot, steal: { team: 1, slot: steal }, phase: 'reveal' });
     assert.equal(r.cardWinner(g), winner);
-    r.endTurn(g, false);
+    r.endTurn(g);
     assert.equal(g.teams[1].jokers, 0);
   }
 });
@@ -46,11 +46,11 @@ test('overslaan kost een joker en kan niet zonder', () => {
 test('winnen bij het doel, en op punten als het deck leeg is', () => {
   const g = start([1980, 1990, 2000, 2010], { target: 2 });
   Object.assign(g, { slot: 1, phase: 'reveal' });
-  r.endTurn(g, false);
+  r.endTurn(g);
   assert.deepEqual([g.phase, g.winners], ['over', [0]]);
   const e = start([1980, 1990, 2000]);
   Object.assign(e, { slot: 0, phase: 'reveal' });
-  r.endTurn(e, false);
+  r.endTurn(e);
   assert.deepEqual([e.phase, e.winners], ['over', [0, 1]]);
 });
 
@@ -67,4 +67,12 @@ test('titel en artiest raden, met typefouten', () => {
   assert.ok(guessIsRight({ title: 'zomeravont', artist: 'testband' }, track));
   assert.ok(!guessIsRight({ title: 'Winterdag', artist: 'De Testband' }, track));
   assert.ok(!guessIsRight({ title: 'Zomeravond', artist: '' }, track));
+});
+
+test('tijd om zonder plek: mis, maar kapen kan nog', () => {
+  const g = start([1980, 1990, 2000, 2010]);
+  Object.assign(g, { slot: null, phase: 'reveal' });
+  assert.equal(r.cardWinner(g), null);
+  g.steal = { team: 1, slot: 1 };
+  assert.equal(r.cardWinner(g), 1);
 });

@@ -24,7 +24,8 @@ function draw(g) {
   g.current = g.deck.shift() ?? null;
   g.slot = null;
   g.steal = null;
-  g.guess = null;
+  g.guesses = {}; // per teamindex { title, artist }
+  g.named = [];   // teams die titel en artiest wisten
   g.phase = 'listen';
   if (!g.current) finish(g);
 }
@@ -47,7 +48,8 @@ export const canSteal = (g, i) => i !== g.turn && g.teams[i].jokers > 0;
 // Wie krijgt de kaart? Teamindex, of null.
 export function cardWinner(g) {
   const { cards } = g.teams[g.turn];
-  if (fits(cards, g.slot, g.current.year)) return g.turn;
+  // Zonder plek (tijd om) is het altijd mis, maar kapen kan nog.
+  if (g.slot !== null && fits(cards, g.slot, g.current.year)) return g.turn;
   if (g.steal && fits(cards, g.steal.slot, g.current.year)) return g.steal.team;
   return null;
 }
@@ -65,11 +67,11 @@ export function replaceTrack(g) {
 }
 
 // Pas hier verandert er iets aan de tijdlijnen, zodat het jaar tijdens de onthulling nog te corrigeren is.
-export function endTurn(g, namedIt) {
+export function endTurn(g) {
   if (g.phase !== 'reveal') return;
   const winner = cardWinner(g);
   if (g.steal) g.teams[g.steal.team].jokers--;
-  if (namedIt) g.teams[g.turn].jokers = Math.min(MAX_JOKERS, g.teams[g.turn].jokers + 1);
+  for (const i of g.named) g.teams[i].jokers = Math.min(MAX_JOKERS, g.teams[i].jokers + 1);
   if (winner !== null) {
     const { cards } = g.teams[winner];
     cards.push(g.current);
