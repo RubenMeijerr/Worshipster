@@ -1,7 +1,7 @@
 // Scherm van een medespeler. Kent alleen wat het hoofdscherm stuurt; geen Spotify-login nodig.
 import { joinRoom, cleanCode } from './net.js';
 import { h, button, header, toast, show, dial, where, miniLines, scores, verdictText, jokerText, timer, elapsed, fly, cover, winScreen, winText } from './ui.js';
-import { worldWorks, drawWorld, revealTime, peekScene, peekBottom, playersBar, soundButton, slotButtons, trackCard } from './world.js';
+import { worldWorks, drawWorld, revealTime, peekScene, peekBottom, playersBar, soundButton, slotButtons, trackCard, cardSheet, cardButtons } from './world.js';
 
 const app = document.getElementById('app');
 const code = cleanCode(new URLSearchParams(location.search).get('kamer'));
@@ -165,8 +165,8 @@ function hud(me, scene, bar) {
   return [h('div', { class: 'hud-top' }, bar,
     playersBar(view.teams, { target: view.target, active: view.phase === 'over' ? -1 : view.turn, you: view.you, peek, onPeek: setPeek }),
     h('div', { class: 'tools' }, soundButton(render))),
-  guessing && mayGuess && h('form', { class: 'sheet', onsubmit: close }, guessFields(), h('button', { class: 'primary' }, 'Klaar')),
-  slotButtons(scene), h('div', { class: `hud-bottom ${peek === null ? view.phase : 'peek'}` }, hudBottom(me))];
+  guessing && mayGuess ? h('form', { class: 'sheet', onsubmit: close }, guessFields(), h('button', { class: 'primary' }, 'Klaar')) : cardSheet(scene, render),
+  slotButtons(scene), view.phase !== 'over' && cardButtons(scene, render), h('div', { class: `hud-bottom ${peek === null ? view.phase : 'peek'}` }, hudBottom(me))];
 }
 
 function render() {

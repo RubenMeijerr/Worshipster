@@ -32,8 +32,21 @@ export function drawWorld(app, scene, redraw) {
   if (!scene) return stage.update(IDLE, { top: 60, bottom: innerHeight * 0.9 });
   const top = app.querySelector('.hud-top').getBoundingClientRect().bottom;
   const bottom = app.querySelector('.hud-bottom').getBoundingClientRect().top;
-  stage.update(scene, { top: top + 10, bottom: Math.max(bottom, top + 200) });
+  stage.update({ ...scene, inspect: (card) => inspect(scene, card, redraw) }, { top: top + 10, bottom: Math.max(bottom, top + 200) });
 }
+
+// Een hangende lampion bekijken: op de lampion zelf past niet elke titel.
+let looking = null;
+const moment = (scene) => `${scene.key}-${Boolean(scene.reveal)}-${scene.piece?.slot}`; // sluit vanzelf bij ophangen, onthulling en volgende beurt
+function inspect(scene, card, redraw) {
+  if (!card && !looking) return;
+  looking = card && { card, moment: moment(scene) };
+  redraw();
+}
+export const cardSheet = (scene, redraw) => looking?.moment === moment(scene) && h('div', { class: 'sheet detail', role: 'dialog', 'aria-label': 'Lampion' },
+  trackCard(looking.card), button('Sluiten', () => inspect(scene, null, redraw)));
+export const cardButtons = (scene, redraw) => h('ul', { class: 'keys' }, scene.cards.map((c) =>
+  h('li', {}, button(`Bekijk ${c.year}, ${c.title}, ${c.artist}`, () => inspect(scene, c, redraw), { class: 'look' }))));
 
 // Even bij iemand anders kijken: diens snoer, zonder dat je er iets kunt ophangen.
 export const peekScene = (team) => ({ key: `kijk-${team.name}`, team: team.name, cards: team.cards, marks: [], playing: false });

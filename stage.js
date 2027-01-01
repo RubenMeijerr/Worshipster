@@ -210,7 +210,7 @@ class Lamp extends Container {
     this.big.style.fontSize = card ? 37 : 64;
     this.big.y = card ? 56 : 70;
     const short = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trim()}…` : s);
-    this.small.text = card ? `${short(card.title.replace(/\s+-\s.*$/, ''), 26)}\n${short(card.artist, 18)}` : '';
+    this.small.text = card ? `${short(card.title.replace(/\s+-\s.*$/, ''), 26)}\n${short(card.artist, 14)}` : '';
   }
 
   tag(name, color) { // naamkaartje aan de kwast
@@ -285,12 +285,16 @@ function lamp(key, card) {
   l.used = true;
   return l;
 }
+// Op een trager toestel meer stappen per beeld, zodat alles even snel beweegt.
+const steps = () => clamp(Math.round(app.ticker.deltaTime), 1, 6);
 // Veert naar zijn plek; nieuwe lampions zakken van boven in beeld.
 function settle(l, x, y, scale, speed = 0.16) {
   if (l.fresh) { l.position.set(x, calm ? y : -200 - Math.abs(x - W() / 2) * 0.5); l.scale.set(scale); l.fresh = false; l.alpha = 1; }
-  l.vx = ((l.vx ?? 0) + (x - l.x) * speed * 0.55) * 0.68;
-  l.vy = ((l.vy ?? 0) + (y - l.y) * speed * 0.55) * 0.68;
-  l.x += l.vx; l.y += l.vy;
+  for (let i = 0; i < steps(); i++) {
+    l.vx = ((l.vx ?? 0) + (x - l.x) * speed * 0.55) * 0.68;
+    l.vy = ((l.vy ?? 0) + (y - l.y) * speed * 0.55) * 0.68;
+    l.x += l.vx; l.y += l.vy;
+  }
   l.scale.set(mix(l.scale.x, scale, 0.2));
   const sway = calm ? 0 : Math.sin(performance.now() / 900 + l.seed) * 0.035;
   l.rotation = mix(l.rotation, clamp(sway - l.vx * 0.018, -0.5, 0.5), 0.2);
@@ -398,6 +402,7 @@ function framePlay() {
   let count = 0;
   for (const it of items) {
     it.y = ropeY(it.x);
+    if (it.type === 'card') it.key = `${view.team}-${it.card.id}`;
     if (it.type === 'card') settle(lamp(`${view.team}-${it.card.id}`, it.card), it.x, it.y, k);
     if (it.type === 'mark' && !reveal) { const l = lamp(it.mark.thief ? 'thief' : 'mystery', null); l.tag(it.mark.name, it.mark.thief ? '#3d2a8c' : '#d23f5f'); settle(l, it.x, it.y, k); }
     if (it.type === 'mark' && reveal) { // hier hing de gok
@@ -412,6 +417,7 @@ function framePlay() {
       s.tint = hot ? '#ffd24d' : '#ffffff';
     }
   }
+  view.hung = items.filter((i) => i.type === 'card');
   view.spots = items.filter((i) => i.type === 'spot' || i.type === 'piece');
   if (reveal) { animateReveal(items, k); return; }
   if (!piece) return;
@@ -420,8 +426,8 @@ function framePlay() {
   l.tag(piece.name, piece.thief ? '#3d2a8c' : '#d23f5f');
   layer.top.addChild(l);
   if (drag?.moved) {
-    if (drag.x < 50) scrollX = clamp(scrollX - 7, -over, over);
-    if (drag.x > W() - 50) scrollX = clamp(scrollX + 7, -over, over);
+    if (drag.x < 50) scrollX = clamp(scrollX - 7 * steps(), -over, over);
+    if (drag.x > W() - 50) scrollX = clamp(scrollX + 7 * steps(), -over, over);
     find();
     settle(l, drag.x, drag.y - 60 * k, k * 1.12, 0.55);
     return;
@@ -506,7 +512,7 @@ function find() {
   near = next;
 }
 function down(e) {
-  if (!view || view.over || view.reveal) return;
+  if (!view || view.over) return;
   const [x, y] = [e.clientX, e.clientY];
   const l = lamps.get(view.piece?.thief ? 'thief' : 'mystery');
   const k = unit();
@@ -529,10 +535,12 @@ function up(e) {
   const { type } = e;
   let slot = null;
   if (drag?.moved) { if (view.piece) find(); slot = near; }
-  else if (pan && !pan.moved && view.piece) { // tikken op een plek
+  else if ((drag || (pan && !pan.moved)) && type === 'pointerup') { // tikken: op een open plek, of op een lampion om die te bekijken
     const k = unit();
-    const hit = (view.spots ?? []).filter((s) => s.type === 'spot' && Math.abs(s.x - e.clientX) < LW * k * 0.42 && e.clientY > s.y - 20 && e.clientY < s.y + LH * k).sort((a, b) => Math.abs(a.x - e.clientX) - Math.abs(b.x - e.clientX))[0];
-    slot = hit?.slot ?? null;
+    const hit = [...(view.spots ?? []), ...(view.hung ?? [])].filter((s) => Math.abs(s.x - e.clientX) < LW * k * 0.46 && e.clientY > s.y - 20 && e.clientY < s.y + LH * k).sort((a, b) => Math.abs(a.x - e.clientX) - Math.abs(b.x - e.clientX))[0];
+    if (hit?.type === 'spot') slot = hit.slot;
+    if (hit?.card) { lamps.get(hit.key).vy = -9 * k; sound('grab'); }
+    if (slot === null) view.inspect(hit?.card ?? null);
   }
   drag = pan = near = null;
   if (type === 'pointerup' && slot !== null && slot !== view?.piece?.slot) { sound('hang'); wave = 0.35; view.pick(slot); }
@@ -572,10 +580,12 @@ export function update(next, hud) {
   if (!app) return;
   if (view?.team !== next.team) scrollX = 0;
   if (view && view.key !== next.key) lamps.forEach((l, key) => { if (['mystery', 'thief'].includes(key)) { lamps.delete(key); l.destroy({ children: true }); } });
-  view = next;
+  // Tot het volgende beeld gelden de oude plekken nog, anders gaat een tik precies nu verloren.
+  const same = view?.key === next.key && view.piece?.slot === next.piece?.slot;
+  view = same ? { ...next, hung: view.hung, spots: view.spots } : next;
   if (!next.piece) drag = null;
   area = hud;
   app.ticker.start();
 }
 // Plekken op het scherm, voor de tests.
-export const positions = () => ({ spots: (view?.spots ?? []).map(({ slot, x, y, type }) => ({ slot, x, y, type })), lamp: (({ x, y }) => ({ x, y }))(lamps.get('mystery') ?? {}), k: unit(), area });
+export const positions = () => ({ hung: (view?.hung ?? []).map(({ x, y, card }) => ({ x, y, title: card.title })), spots: (view?.spots ?? []).map(({ slot, x, y, type }) => ({ slot, x, y, type })), lamp: (({ x, y }) => ({ x, y }))(lamps.get('mystery') ?? {}), k: unit(), area });

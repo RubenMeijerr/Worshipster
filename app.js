@@ -1,6 +1,6 @@
 import * as sp from './spotify.js';
 import * as rules from './game.js';
-import { worldWorks, drawWorld, revealTime, peekScene, peekBottom, playersBar, soundButton, slotButtons, trackCard } from './world.js';
+import { worldWorks, drawWorld, revealTime, peekScene, peekBottom, playersBar, soundButton, slotButtons, trackCard, cardSheet, cardButtons } from './world.js';
 import { guessIsRight } from './guess.js';
 import { hostRoom, newCode, cleanCode } from './net.js';
 import { h, button, header, toast, show, dial, where, miniLines, scores, verdictText, timer, elapsed, fly, cover, roseButton, winScreen, winText } from './ui.js';
@@ -446,7 +446,7 @@ function hud() {
       button('Stop', quit)));
   const dialog = showRoom && !over && h('div', { class: 'sheet' }, roomPanel(), button('Sluiten', () => { showRoom = false; render(); }, { class: 'primary' }));
   const scene = currentScene();
-  return [top, dialog, slotButtons(scene), h('div', { class: `hud-bottom ${peek === null ? game.phase : 'peek'}` },
+  return [top, dialog || cardSheet(scene, render), slotButtons(scene), !over && cardButtons(scene, render), h('div', { class: `hud-bottom ${peek === null ? game.phase : 'peek'}` },
     peek === null ? hudBottom(team) : peekBottom(game.teams[peek], false, () => setPeek(null)))];
 }
 const currentScene = () => (peek === null ? sceneFor(game.teams[game.turn]) : peekScene(game.teams[peek]));

@@ -297,6 +297,8 @@ body.playing .track .year { font: inherit; color: #b32a4a; }
 body.playing .keys button:not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
 body.playing .keys button { width: auto; }
 .sheet { position: fixed; z-index: 4; inset: 4.5rem 1rem auto; margin: auto; width: fit-content; max-width: calc(100% - 2rem); max-height: 80vh; overflow: auto; padding: .5rem 1.2rem 1.2rem; border-radius: 1.3rem; background: #fff1d6; color: #4a1f3d; box-shadow: 0 .5rem 0 #c9966f, 0 1rem 3rem #1a0a2e; }
+.sheet.detail { inset: 46% 1rem auto; width: min(26rem, calc(100% - 2rem)); padding: 1rem; display: grid; gap: .9rem; }
+.sheet.detail .track { box-shadow: none; padding: 0; width: 100%; } body.playing .sheet.detail h2 { display: block; font-size: 1.45rem; } .sheet.detail p { font-size: 1.15rem; margin-top: .3rem; overflow-wrap: anywhere; }
 .sheet .room { border: 0; margin: 0; } .sheet .hint { color: #6d4560; }
 .hud-bottom.over h2 { font-size: clamp(2.6rem, 12vw, 6rem); margin-bottom: 30vh; }
 @media (min-width: 64rem) { .hud-bottom.reveal .answer { grid-template-columns: 1fr auto; column-gap: 2rem; max-width: 62rem; margin: auto; justify-items: start; align-items: center; } .answer .verdict { grid-column: 1 / -1; justify-self: center; } .answer .minor { grid-column: 1 / -1; justify-self: center; } .hud-bottom.reveal .acts { width: 24rem; } }

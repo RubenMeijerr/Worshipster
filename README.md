@@ -26,6 +26,7 @@ Spotify geeft het jaar van het album. Het spel zoekt daarom altijd het jaar van 
 
 ## Spelregels
 - Speel ieder voor zich (elk een eigen tijdlijn) of in teams (samen één tijdlijn). Iedereen begint met één kaart. Luister en kies waar het nummer op je tijdlijn hoort.
+- Tik op een hangende lampion voor de volledige titel en artiest.
 - Goed: je houdt de kaart en je lampion gaat branden in de kleur van het decennium. Wie als eerste het ingestelde aantal kaarten heeft, wint.
 - Een joker gebruik je om een nummer over te slaan of om te kapen: je kiest een andere plek op de tijdlijn van het team aan de beurt.
 - Wie aan de beurt is, mag titel en artiest raden. Allebei goed: één joker erbij (maximaal 5). Kapen gaat alleen over de plek op de tijdlijn.
