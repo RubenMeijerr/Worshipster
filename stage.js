@@ -170,6 +170,7 @@ let view = null; // wat app.js het laatst vertelde
 let world;       // geschilderde lagen
 let area = { top: 90, bottom: 500 }; // vrije ruimte tussen de bediening
 let size = '';
+let painted = {};
 const lamps = new Map(); // key → lampion
 const spots = [];
 const layer = {};
@@ -448,7 +449,7 @@ function frameOver(now) {
     l.rotation = Math.sin(now / 1200 + i) * 0.09;
     l.glow.alpha = 0.5;
   });
-  if (!calm && Math.random() < 0.035) burst(Math.random() * W(), Math.random() * H() * 0.4, Object.values(COLORS)[Math.floor(Math.random() * 8)], 40, { speed: 8, up: 0.5, life: 85 });
+  if (!calm && !view.idle && Math.random() < 0.035) burst(Math.random() * W(), Math.random() * H() * 0.4, Object.values(COLORS)[Math.floor(Math.random() * 8)], 40, { speed: 8, up: 0.5, life: 85 });
 }
 
 function spot(i) {
@@ -481,11 +482,13 @@ function drawFire(now) {
 function resize() {
   const key = `${W()}x${H()}x${Math.round(ground())}`;
   if (key === size) return;
-  size = key;
   const old = world;
-  world = paintWorld(W(), H(), ground());
+  // Op een startscherm schuift de adresbalk in en uit: dan volstaat oprekken.
+  const stretch = old && view.idle && painted.w === W() && Math.abs(painted.h - H()) < 140;
+  size = key;
+  if (!stretch) { world = paintWorld(W(), H(), ground()); painted = { w: W(), h: H() }; }
   for (const name of ['sky', 'land']) { layer[name].texture = world[name]; layer[name].setSize(W(), H()); }
-  old?.sky.destroy(true); old?.land.destroy(true);
+  if (!stretch) { old?.sky.destroy(true); old?.land.destroy(true); }
   layer.dim.setSize(W(), H()); layer.flash.setSize(W(), H());
 }
 
@@ -573,11 +576,6 @@ export function update(next, hud) {
   if (!next.piece) drag = null;
   area = hud;
   app.ticker.start();
-}
-export function hide() {
-  if (!app) return;
-  view = null;
-  app.ticker.stop();
 }
 // Plekken op het scherm, voor de tests.
 export const positions = () => ({ spots: (view?.spots ?? []).map(({ slot, x, y, type }) => ({ slot, x, y, type })), lamp: (({ x, y }) => ({ x, y }))(lamps.get('mystery') ?? {}), k: unit(), area });

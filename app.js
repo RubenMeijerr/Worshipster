@@ -1,6 +1,6 @@
 import * as sp from './spotify.js';
 import * as rules from './game.js';
-import * as sound from './sound.js';
+import { worldWorks, drawWorld, revealTime, peekScene, peekBottom, playersBar, soundButton, slotButtons, trackCard } from './world.js';
 import { guessIsRight } from './guess.js';
 import { hostRoom, newCode, cleanCode } from './net.js';
 import { h, button, header, toast, show, dial, where, miniLines, scores, verdictText, timer, elapsed, fly, cover, roseButton, winScreen, winText } from './ui.js';
@@ -404,22 +404,9 @@ function takeGuess(team, guess) {
 
 /* ---------- Speelwereld (stage.js) ---------- */
 
-let stage = null;      // pas laden als er gespeeld wordt
-let stageFailed = false;
-const useStage = () => Boolean(game) && !stageFailed;
-
-function loadStage() {
-  if (stage || stageFailed) return;
-  import('./stage.js').then(async (module) => {
-    await module.start(document.getElementById('stage'));
-    stage = module;
-    render();
-  }).catch((err) => { // zonder WebGL blijft het gewone scherm over
-    console.error(err);
-    stageFailed = true;
-    render();
-  });
-}
+const useStage = () => Boolean(game) && worldWorks();
+let peek = null; // bij wie kijken we even?
+const setPeek = (i) => { peek = i; render(); };
 
 function sceneFor(team) {
   const turn = game.turn;
@@ -440,28 +427,24 @@ function sceneFor(team) {
   };
 }
 
-// Bediening over de speelwereld heen. De plekken staan er ook als gewone knoppen in, voor toetsenbord en schermlezer.
-function slotButtons(team, scene) {
-  return h('ul', { class: 'keys' }, Array.from({ length: team.cards.length + 1 }, (_, i) => scene.piece && scene.canPick(i) &&
-    h('li', { class: 'slot' }, button(`Plaats ${where(team.cards, i)}`, () => chooseSlot(i), { 'aria-pressed': String(scene.piece.slot === i) }))));
-}
-
 const playHud = () => button(playing ? 'Pauze' : 'Speel af', () => togglePlay(false), { class: playing ? 'play hot' : 'play', disabled: Boolean(busy) });
 
+// Bediening over de speelwereld heen.
 function hud() {
-  const team = game.teams[game.turn];
-  const scene = sceneFor(team);
   const over = game.phase === 'over';
+  if (over) peek = null;
+  const team = game.teams[game.turn];
   const top = h('div', { class: 'hud-top' },
-    h('ul', { class: 'players' }, game.teams.map((t, i) => h('li', { class: !over && i === game.turn ? 'active' : '' },
-      h('strong', {}, t.name), h('span', {}, `${t.cards.length}/${game.target}`), h('small', {}, t.jokers === 1 ? '1 joker' : `${t.jokers} jokers`)))),
-    !over && h('div', { class: 'tools' },
-      button(sound.isMuted() ? 'Geluidjes uit' : 'Geluidjes aan', () => { sound.setMuted(!sound.isMuted()); render(); }),
+    playersBar(game.teams, { target: game.target, active: over ? -1 : game.turn, peek, onPeek: setPeek }),
+    !over && h('div', { class: 'tools' }, soundButton(render),
       button('Telefoons', () => { showRoom = !showRoom; if (showRoom && !room) openRoom(); render(); }, { 'aria-pressed': String(showRoom) }),
       button('Stop', quit)));
   const dialog = showRoom && !over && h('div', { class: 'sheet' }, roomPanel(), button('Sluiten', () => { showRoom = false; render(); }, { class: 'primary' }));
-  return [top, dialog, slotButtons(team, scene), h('div', { class: `hud-bottom ${game.phase}` }, hudBottom(team))];
+  const scene = currentScene();
+  return [top, dialog, slotButtons(scene), h('div', { class: `hud-bottom ${peek === null ? game.phase : 'peek'}` },
+    peek === null ? hudBottom(team) : peekBottom(game.teams[peek], false, () => setPeek(null)))];
 }
+const currentScene = () => (peek === null ? sceneFor(game.teams[game.turn]) : peekScene(game.teams[peek]));
 
 function hudBottom(team) {
   const wait = Boolean(busy);
@@ -489,28 +472,14 @@ function hudBottom(team) {
   const t = game.current;
   const winner = rules.cardWinner(game);
   const g = game.guess;
-  return h('div', { class: 'after answer', style: `${elapsed(revealedAt)};--wait:${stage?.REVEAL_TIME ?? 0}s` },
+  return h('div', { class: 'after answer', style: `${elapsed(revealedAt)};--wait:${revealTime()}s` },
     h('p', { class: winner === null ? 'verdict' : 'verdict good', role: 'status' }, verdictText(winner, game.turn, game.teams)),
-    h('div', { class: 'track' }, t.image && h('img', { src: t.image, alt: '' }),
-      h('div', {}, h('h2', {}, t.title), h('p', {}, t.artist, ', ', h('b', { class: 'year' }, t.year)),
-        (g?.title || g?.artist) && h('small', {}, `Gok: ${g.title || '?'} van ${g.artist || '?'}`))),
+    trackCard(t, (g?.title || g?.artist) && h('small', {}, `Gok: ${g.title || '?'} van ${g.artist || '?'}`)),
     h('div', { class: 'acts' }, playHud(), button('Volgende beurt', next, { class: 'primary' })),
     h('div', { class: 'minor' },
       button(game.named ? `${team.name} krijgt 1 joker` : 'Titel en artiest goed? +1 joker', () => { game.named = !game.named; save('gl.game', game); render(); }, { 'aria-pressed': String(game.named) }),
       yearFix(t)));
 }
-
-// Hoeveel ruimte laat de bediening over voor de wereld? Bij de onthulling telt de uitslag pas later mee.
-function drawStage() {
-  const on = useStage();
-  document.body.classList.toggle('playing', on);
-  if (!on) return stage?.hide();
-  if (!stage) return loadStage();
-  const top = app.querySelector('.hud-top').getBoundingClientRect().bottom;
-  const bottom = app.querySelector('.hud-bottom').getBoundingClientRect().top;
-  stage.update(sceneFor(game.teams[game.turn]), { top: top + 10, bottom: Math.max(bottom, top + 200) });
-}
-addEventListener('resize', () => { if (useStage()) drawStage(); });
 
 /* ---------- Spel ---------- */
 
@@ -541,6 +510,7 @@ function keepAwake() {
 document.addEventListener('visibilitychange', () => { if (game) keepAwake(); });
 
 function newTurn() {
+  peek = null;
   if (started && playing) sp.pause().catch(() => {});
   playing = started = fixing = false;
   setClock(0);
@@ -580,6 +550,7 @@ function chooseSlot(i) {
 }
 
 function lock() {
+  peek = null;
   game.phase = 'steal';
   setClock(settings.timer && 15);
   if (!game.teams.some((_, i) => rules.canSteal(game, i))) return reveal();
@@ -592,7 +563,7 @@ function next() {
   newTurn();
 }
 
-const reveal = () => run('Jaar opzoeken…', async () => {
+const reveal = () => { peek = null; return run('Jaar opzoeken…', async () => {
   setClock(0);
   game.current.year = await resolveYear(game.current);
   game.phase = 'reveal';
@@ -601,7 +572,7 @@ const reveal = () => run('Jaar opzoeken…', async () => {
   revealedAt = Date.now();
   stealing = null;
   save('gl.game', game);
-});
+}); };
 
 function quit() {
   if (game.phase !== 'over' && !confirm('Dit spel stoppen?')) return;
@@ -735,7 +706,7 @@ function render() {
   const screen = !sp.loggedIn() ? loginScreen() : game ? (useStage() ? hud() : gameScreen()) : playlist ? setupScreen() : playlistScreen();
   show(app, screen);
   fly(app, game?.phase === 'reveal' && !useStage() ? revealedAt : 0);
-  drawStage();
+  drawWorld(app, useStage() ? currentScene() : null, render);
   broadcast();
 }
 

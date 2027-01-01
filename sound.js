@@ -1,6 +1,7 @@
 // Spelgeluiden, ter plekke gemaakt: geen bestanden nodig. Kort en zacht, want de muziek gaat voor.
 let ctx;
-let muted = localStorage.getItem('gl.mute') === '1';
+// Op de telefoon van een medespeler standaard uit, anders klinkt alles door elkaar.
+let muted = (localStorage.getItem('gl.mute') ?? (new URLSearchParams(location.search).has('kamer') ? '1' : '0')) === '1';
 export const isMuted = () => muted;
 export function setMuted(value) { muted = value; localStorage.setItem('gl.mute', value ? '1' : '0'); }
 
