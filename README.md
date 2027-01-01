@@ -1,0 +1,23 @@
+# Golflengte
+
+Muziek-tijdlijnspel met je eigen Spotify-playlist, voor privégebruik. Geen fysieke kaartjes, server of dependencies.
+
+## Eenmalig instellen
+1. Start het spel in deze map: `python3 -m http.server 8000 --bind 127.0.0.1` (Windows: `py` in plaats van `python3`).
+2. Open **http://127.0.0.1:8000/** (niet `localhost`, dat weigert Spotify).
+3. Maak een app op https://developer.spotify.com/dashboard met Web API en Web Playback SDK. Gebruik als Redirect URI `http://127.0.0.1:8000/`.
+4. Plak de Client ID in het spel en log in.
+
+Je hebt Spotify Premium nodig. Laat je iemand anders inloggen, voeg die dan toe bij User Management (maximaal 5 accounts). Medespelers hoeven niet in te loggen.
+
+## Online spelen (ook op je telefoon)
+Zet GitHub Pages aan (Settings > Pages, branch `main`) en voeg `https://rubenmeijerr.github.io/Worshipster/` toe als Redirect URI in je Spotify-app.
+
+## Spelregels
+- Elk team begint met één kaart. Luister en kies waar het nummer op je tijdlijn hoort.
+- Goed: je houdt de kaart. Wie als eerste het ingestelde aantal kaarten heeft, wint.
+- Een joker gebruik je om een nummer over te slaan of om te kapen: je kiest een andere plek op de tijdlijn van het team aan de beurt.
+- Titel en artiest geraden: één joker erbij.
+- Klopt een jaar niet? Verbeter het bij de onthulling. Het spel onthoudt dat.
+
+Tests: `node --test`
