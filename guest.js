@@ -35,7 +35,7 @@ function joinScreen() {
       h('div', { class: 'row' }, view.free.map((n) => button(n, () => join(n))))]);
 }
 
-// Raden mag iedereen, tot de onthulling. Wordt vanzelf verstuurd.
+// Alleen voor wie aan de beurt is, tot de plek vastligt. Wordt vanzelf verstuurd.
 function sendGuess() {
   clearTimeout(typing);
   send('guess', { guess });
@@ -45,7 +45,7 @@ function guessFields() {
     h('input', { id: key, type: 'text', maxlength: 100, autocomplete: 'off', value: guess[key],
       oninput: (e) => { guess[key] = e.target.value; clearTimeout(typing); typing = setTimeout(sendGuess, 300); }, onchange: sendGuess }));
   return [h('div', { class: 'cols' }, field('title', 'Titel raden'), field('artist', 'Artiest raden')),
-    h('p', { class: 'hint' }, 'Allebei goed is 1 joker erbij. Je kunt typen tot de onthulling.')];
+    h('p', { class: 'hint' }, 'Raden hoeft niet. Allebei goed is 1 joker erbij.')];
 }
 
 function turnScreen(me) {
@@ -73,9 +73,9 @@ function turnScreen(me) {
   if (view.phase === 'listen') {
     return [h('div', { class: 'intro' }, timer(left),
       h('h2', {}, myTurn ? 'Jij bent aan de beurt' : [name, ' is aan de beurt']),
-      h('p', {}, !myTurn ? 'Raad mee. Straks kun je kapen als je denkt dat de plek fout is.'
+      h('p', {}, !myTurn ? 'Luister mee. Straks kun je kapen als je denkt dat de plek fout is.'
         : 'Luister en zet de kaart op de goede plek.')),
-    myTurn && lines, h('div', { class: 'panel' }, guessFields()), !myTurn && lines,
+    lines, myTurn && h('div', { class: 'panel' }, guessFields()),
     myTurn && h('div', { class: 'row' }, button('Ander nummer (1 joker)', () => send('skip'), { disabled: me.jokers < 1 || view.busy })),
     own, myTurn && bar(button(view.slot === null ? 'Kies eerst een plek' : `Zet vast: ${where(team.cards, view.slot)}`, () => { sendGuess(); send('lock'); }, { class: 'primary', disabled: view.slot === null || view.busy }), play)];
   }
@@ -84,18 +84,17 @@ function turnScreen(me) {
       h('h2', {}, view.steal ? `${view.teams[view.steal.team].name} kaapt` : canSteal ? 'Kapen?' : 'Wil iemand kapen?'),
       h('p', {}, canSteal ? 'Denk je dat de plek fout is? Zet jouw kaart op de goede plek.'
         : view.steal ? 'Straks zie je wie er goed zat.' : myTurn ? 'Geef de anderen even de tijd.' : 'Je hebt geen jokers om te kapen.')),
-    lines, h('div', { class: 'panel' }, guessFields()), own,
+    lines, own,
     canSteal && bar(button(stealSlot === null ? 'Kies een plek om te kapen' : `Kaap voor 1 joker: ${where(team.cards, stealSlot)}`, () => send('steal', { slot: stealSlot }), { class: 'primary', disabled: stealSlot === null })),
-    myTurn && bar(button('Onthul', () => { sendGuess(); send('reveal'); }, { class: 'primary', disabled: view.busy }))];
+    myTurn && bar(button('Onthul', () => send('reveal'), { class: 'primary', disabled: view.busy }))];
   }
   const t = view.track;
-  const named = view.named.map((i) => view.teams[i].name);
   return [h('div', { class: 'panel', style: elapsed(revealedAt) }, tuner(t.year),
     h('div', { class: 'after' },
       h('div', { class: 'reveal' }, t.image && h('img', { src: t.image, alt: '' }),
         h('div', {}, h('p', { class: 'year' }, t.year), h('h2', {}, t.title), h('p', {}, t.artist))),
       h('p', { class: view.winner === null ? 'verdict' : 'verdict good', role: 'status' }, verdictText(view.winner, view.turn, view.teams)),
-      named.length > 0 && h('p', {}, `Titel en artiest goed: ${named.join(', ')}. 1 joker erbij.`))),
+      view.named && h('p', {}, `${team.name} wist titel en artiest: 1 joker erbij.`))),
   h('div', { class: 'after', style: elapsed(revealedAt) }, lines, own),
   myTurn && bar(button('Volgende beurt', () => send('next'), { class: 'primary' }), play)];
 }

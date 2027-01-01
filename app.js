@@ -12,7 +12,7 @@ const save = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 
 const settings = { solo: true, names: ['Speler 1', 'Speler 2'], target: 10, jokers: 2, timer: 0, device: 'browser', ...load('gl.settings', {}) };
 let game = load('gl.game', null);
-if (game) { game.guesses ??= {}; game.named ??= []; }
+if (game) game.named = game.named === true; // spel uit een oudere versie
 const PLACEHOLDER = /^(Team|Speler) (\d+)$/;
 const MAX_TEAMS = 12;
 const kind = () => (settings.solo ? 'Speler' : 'Team');
@@ -281,7 +281,7 @@ function viewFor(team) {
     teams: game.teams.map(({ name, jokers, cards }) => ({ name, jokers, cards: cards.map(({ year, title, artist, image }) => ({ year, title, artist, image })) })),
     track: shown ? { year: t.year, title: t.title, artist: t.artist, image: t.image } : null,
     winner: shown ? rules.cardWinner(game) : null,
-    named: shown ? game.named : [],
+    named: shown && game.named,
   };
 }
 
@@ -393,11 +393,11 @@ function hostInvite() {
     h('p', { class: 'hint' }, 'Voeg het account eerst toe bij User Management in het Spotify-dashboard. Spotify staat maximaal 5 accounts toe.'));
 }
 
-// Iedereen mag raden tot de onthulling. Wordt tijdens het typen verstuurd.
+// Alleen wie aan de beurt is raadt titel en artiest, tot de plek vastligt. Komt binnen tijdens het typen.
 function takeGuess(team, guess) {
-  if (!game || team == null || !['listen', 'steal'].includes(game.phase)) return;
+  if (game?.phase !== 'listen' || team !== game.turn) return;
   const text = (v) => String(v ?? '').slice(0, 100);
-  game.guesses[team] = { title: text(guess?.title), artist: text(guess?.artist) };
+  game.guess = { title: text(guess?.title), artist: text(guess?.artist) };
   save('gl.game', game);
 }
 
@@ -485,7 +485,7 @@ const reveal = () => run('Jaar opzoeken…', async () => {
   setClock(0);
   game.current.year = await resolveYear(game.current);
   game.phase = 'reveal';
-  game.named = game.teams.flatMap((_, i) => (guessIsRight(game.guesses[i], game.current) ? [i] : []));
+  game.named = guessIsRight(game.guess, game.current);
   revealedAt = Date.now();
   stealing = null;
   save('gl.game', game);
@@ -568,15 +568,7 @@ function yearFix(track) {
 function revealScreen(team) {
   const t = game.current;
   const winner = rules.cardWinner(game);
-  const toggle = (i) => {
-    game.named = game.named.includes(i) ? game.named.filter((n) => n !== i) : [...game.named, i];
-    save('gl.game', game);
-    render();
-  };
-  const guesses = game.teams.flatMap(({ name }, i) => {
-    const g = game.guesses[i];
-    return g?.title || g?.artist ? [h('li', {}, `${name}: ${g.title || '?'} van ${g.artist || '?'}`)] : [];
-  });
+  const g = game.guess;
   return [
     h('div', { class: 'panel', style: elapsed(revealedAt) }, tuner(t.year),
       h('div', { class: 'after' },
@@ -584,9 +576,12 @@ function revealScreen(team) {
           t.image && h('img', { src: t.image, alt: '' }),
           h('div', {}, h('p', { class: 'year' }, t.year), h('h2', {}, t.title), h('p', {}, t.artist))),
         h('p', { class: winner === null ? 'verdict' : 'verdict good', role: 'status' }, verdictText(winner, game.turn, game.teams)),
-        h('h3', {}, 'Wie wist titel en artiest? Goed is 1 joker erbij'),
-        guesses.length > 0 && h('ul', {}, guesses),
-        h('div', { class: 'row' }, game.teams.map(({ name }, i) => button(name, () => toggle(i), { 'aria-pressed': String(game.named.includes(i)) }))),
+        (g?.title || g?.artist) && h('p', {}, `${team.name} gokte: ${g.title || '?'} van ${g.artist || '?'}`),
+        h('div', { class: 'row' }, button(`${team.name} wist titel en artiest: 1 joker erbij`, () => {
+          game.named = !game.named;
+          save('gl.game', game);
+          render();
+        }, { 'aria-pressed': String(game.named) })),
         yearFix(t))),
     h('div', { class: 'after', style: elapsed(revealedAt) }, h('h3', {}, `Tijdlijn van ${team.name}`), teamDial(team)),
     h('div', { class: 'bar' }, button('Volgende beurt', next, { class: 'primary' }), playButton()),

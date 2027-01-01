@@ -17,10 +17,10 @@ test('plek klopt, ook bij gelijke jaren', () => {
 
 test('goede plek levert de kaart op en geeft de beurt door', () => {
   const g = start([1980, 1990, 2000, 2010]);
-  Object.assign(g, { slot: 1, phase: 'reveal', named: [0, 1] });
+  Object.assign(g, { slot: 1, phase: 'reveal', named: true });
   r.endTurn(g);
   assert.deepEqual(g.teams[0].cards.map((c) => c.year), [1980, 2000]);
-  assert.deepEqual(g.teams.map((t) => t.jokers), [2, 2]);
+  assert.deepEqual(g.teams.map((t) => t.jokers), [2, 1]);
   assert.equal(g.turn, 1);
   assert.equal(g.phase, 'listen');
 });

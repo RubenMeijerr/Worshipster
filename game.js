@@ -24,8 +24,8 @@ function draw(g) {
   g.current = g.deck.shift() ?? null;
   g.slot = null;
   g.steal = null;
-  g.guesses = {}; // per teamindex { title, artist }
-  g.named = [];   // teams die titel en artiest wisten
+  g.guess = null;  // { title, artist } van het team aan de beurt
+  g.named = false; // wist dat team titel en artiest?
   g.phase = 'listen';
   if (!g.current) finish(g);
 }
@@ -71,7 +71,7 @@ export function endTurn(g) {
   if (g.phase !== 'reveal') return;
   const winner = cardWinner(g);
   if (g.steal) g.teams[g.steal.team].jokers--;
-  for (const i of g.named) g.teams[i].jokers = Math.min(MAX_JOKERS, g.teams[i].jokers + 1);
+  if (g.named) g.teams[g.turn].jokers = Math.min(MAX_JOKERS, g.teams[g.turn].jokers + 1);
   if (winner !== null) {
     const { cards } = g.teams[winner];
     cards.push(g.current);

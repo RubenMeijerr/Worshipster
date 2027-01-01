@@ -28,7 +28,7 @@ Spotify geeft het jaar van het album. Het spel zoekt daarom altijd het jaar van 
 - Speel ieder voor zich (elk een eigen tijdlijn) of in teams (samen één tijdlijn). Iedereen begint met één kaart. Luister en kies waar het nummer op je tijdlijn hoort.
 - Goed: je houdt de kaart. Wie als eerste het ingestelde aantal kaarten heeft, wint.
 - Een joker gebruik je om een nummer over te slaan of om te kapen: je kiest een andere plek op de tijdlijn van het team aan de beurt.
-- Alle teams mogen titel en artiest raden. Allebei goed: één joker erbij (maximaal 5).
+- Wie aan de beurt is, mag titel en artiest raden. Allebei goed: één joker erbij (maximaal 5). Kapen gaat alleen over de plek op de tijdlijn.
 - Een tijdslimiet per beurt is optioneel. Is de tijd om, dan telt de gekozen plek.
 - Klopt een jaar niet? Tik bij de onthulling op **Klopt dit jaar niet?**. Het spel onthoudt dat.
 
