@@ -1,8 +1,9 @@
 import * as sp from './spotify.js';
 import * as rules from './game.js';
+import * as sound from './sound.js';
 import { guessIsRight } from './guess.js';
 import { hostRoom, newCode, cleanCode } from './net.js';
-import { h, button, header, toast, show, dial, where, miniLines, scores, verdictText, timer, elapsed, fly, cover, roseButton, winScreen } from './ui.js';
+import { h, button, header, toast, show, dial, where, miniLines, scores, verdictText, timer, elapsed, fly, cover, roseButton, winScreen, winText } from './ui.js';
 import qrcode from './vendor/qrcode.mjs';
 import { resolveYear, saveYear } from './years.js';
 
@@ -401,6 +402,116 @@ function takeGuess(team, guess) {
   save('gl.game', game);
 }
 
+/* ---------- Speelwereld (stage.js) ---------- */
+
+let stage = null;      // pas laden als er gespeeld wordt
+let stageFailed = false;
+const useStage = () => Boolean(game) && !stageFailed;
+
+function loadStage() {
+  if (stage || stageFailed) return;
+  import('./stage.js').then(async (module) => {
+    await module.start(document.getElementById('stage'));
+    stage = module;
+    render();
+  }).catch((err) => { // zonder WebGL blijft het gewone scherm over
+    console.error(err);
+    stageFailed = true;
+    render();
+  });
+}
+
+function sceneFor(team) {
+  const turn = game.turn;
+  const mark = (slot, i) => ({ slot, name: game.teams[i].name, thief: i !== turn });
+  const marks = [];
+  let piece = null;
+  if (game.phase === 'listen') piece = mark(game.slot, turn);
+  else if (game.slot !== null) marks.push(mark(game.slot, turn));
+  if (game.steal) marks.push(mark(game.steal.slot, game.steal.team));
+  else if (stealing !== null) piece = mark(null, stealing);
+  const winner = game.phase === 'reveal' ? rules.cardWinner(game) : null;
+  return {
+    key: `${turn}-${game.deck.length}-${game.current?.id}`, team: team.name, cards: team.cards, piece, marks, playing,
+    reveal: game.phase === 'reveal' && { card: game.current, since: revealedAt, outcome: winner === null ? 'lost' : 'won', thief: winner !== null && winner !== turn ? game.teams[winner].name : null },
+    over: game.phase === 'over' && game.winners.flatMap((i) => game.teams[i].cards),
+    canPick: (i) => !busy && (stealing === null || i !== game.slot),
+    pick: chooseSlot,
+  };
+}
+
+// Bediening over de speelwereld heen. De plekken staan er ook als gewone knoppen in, voor toetsenbord en schermlezer.
+function slotButtons(team, scene) {
+  return h('ul', { class: 'keys' }, Array.from({ length: team.cards.length + 1 }, (_, i) => scene.piece && scene.canPick(i) &&
+    h('li', { class: 'slot' }, button(`Plaats ${where(team.cards, i)}`, () => chooseSlot(i), { 'aria-pressed': String(scene.piece.slot === i) }))));
+}
+
+const playHud = () => button(playing ? 'Pauze' : 'Speel af', () => togglePlay(false), { class: playing ? 'play hot' : 'play', disabled: Boolean(busy) });
+
+function hud() {
+  const team = game.teams[game.turn];
+  const scene = sceneFor(team);
+  const over = game.phase === 'over';
+  const top = h('div', { class: 'hud-top' },
+    h('ul', { class: 'players' }, game.teams.map((t, i) => h('li', { class: !over && i === game.turn ? 'active' : '' },
+      h('strong', {}, t.name), h('span', {}, `${t.cards.length}/${game.target}`), h('small', {}, t.jokers === 1 ? '1 joker' : `${t.jokers} jokers`)))),
+    !over && h('div', { class: 'tools' },
+      button(sound.isMuted() ? 'Geluidjes uit' : 'Geluidjes aan', () => { sound.setMuted(!sound.isMuted()); render(); }),
+      button('Telefoons', () => { showRoom = !showRoom; if (showRoom && !room) openRoom(); render(); }, { 'aria-pressed': String(showRoom) }),
+      button('Stop', quit)));
+  const dialog = showRoom && !over && h('div', { class: 'sheet' }, roomPanel(), button('Sluiten', () => { showRoom = false; render(); }, { class: 'primary' }));
+  return [top, dialog, slotButtons(team, scene), h('div', { class: `hud-bottom ${game.phase}` }, hudBottom(team))];
+}
+
+function hudBottom(team) {
+  const wait = Boolean(busy);
+  if (game.phase === 'over') {
+    return [h('h2', {}, winText(game.winners, game.teams)), h('div', { class: 'acts' }, button('Nieuw spel', quit, { class: 'primary' }))];
+  }
+  if (game.phase === 'listen') {
+    return [timer(left),
+      h('h2', {}, game.slot === null ? `${team.name}, waar hoort dit nummer?` : `${where(team.cards, game.slot)}?`),
+      h('div', { class: 'acts' }, playHud(), button(game.slot === null ? 'Kies een plek' : 'Zet vast', lock, { class: 'primary', disabled: game.slot === null || wait })),
+      h('div', { class: 'minor' },
+        started && button('Vanaf het begin', () => togglePlay(true)),
+        button('Ander nummer (1 joker)', () => { rules.skip(game); newTurn(); }, { disabled: team.jokers < 1 || wait }),
+        button('Nummer speelt niet', () => { rules.replaceTrack(game); newTurn(); }, { disabled: wait, title: 'Ander nummer zonder joker' }))];
+  }
+  if (game.phase === 'steal') {
+    const thief = game.steal && game.teams[game.steal.team];
+    return [timer(left),
+      h('h2', {}, stealing !== null ? `${game.teams[stealing].name}, hang jouw lampion op` : thief ? `${thief.name} kaapt mee!` : 'Wie durft te kapen?'),
+      !thief && h('div', { class: 'acts thieves' }, game.teams.map((t, i) => rules.canSteal(game, i) &&
+        button(`${t.name} kaapt`, () => { stealing = stealing === i ? null : i; render(); }, { 'aria-pressed': String(stealing === i), disabled: wait }))),
+      h('div', { class: 'acts' }, playHud(), button(busy || 'Onthul', reveal, { class: 'primary', disabled: wait })),
+      thief && h('div', { class: 'minor' }, button('Toch niet kapen', () => { game.steal = null; save('gl.game', game); render(); }, { disabled: wait }))];
+  }
+  const t = game.current;
+  const winner = rules.cardWinner(game);
+  const g = game.guess;
+  return h('div', { class: 'after answer', style: `${elapsed(revealedAt)};--wait:${stage?.REVEAL_TIME ?? 0}s` },
+    h('p', { class: winner === null ? 'verdict' : 'verdict good', role: 'status' }, verdictText(winner, game.turn, game.teams)),
+    h('div', { class: 'track' }, t.image && h('img', { src: t.image, alt: '' }),
+      h('div', {}, h('h2', {}, t.title), h('p', {}, t.artist, ', ', h('b', { class: 'year' }, t.year)),
+        (g?.title || g?.artist) && h('small', {}, `Gok: ${g.title || '?'} van ${g.artist || '?'}`))),
+    h('div', { class: 'acts' }, playHud(), button('Volgende beurt', next, { class: 'primary' })),
+    h('div', { class: 'minor' },
+      button(game.named ? `${team.name} krijgt 1 joker` : 'Titel en artiest goed? +1 joker', () => { game.named = !game.named; save('gl.game', game); render(); }, { 'aria-pressed': String(game.named) }),
+      yearFix(t)));
+}
+
+// Hoeveel ruimte laat de bediening over voor de wereld? Bij de onthulling telt de uitslag pas later mee.
+function drawStage() {
+  const on = useStage();
+  document.body.classList.toggle('playing', on);
+  if (!on) return stage?.hide();
+  if (!stage) return loadStage();
+  const top = app.querySelector('.hud-top').getBoundingClientRect().bottom;
+  const bottom = app.querySelector('.hud-bottom').getBoundingClientRect().top;
+  stage.update(sceneFor(game.teams[game.turn]), { top: top + 10, bottom: Math.max(bottom, top + 200) });
+}
+addEventListener('resize', () => { if (useStage()) drawStage(); });
+
 /* ---------- Spel ---------- */
 
 function setClock(seconds) {
@@ -621,9 +732,10 @@ function render() {
     });
     return;
   }
-  const screen = !sp.loggedIn() ? loginScreen() : game ? gameScreen() : playlist ? setupScreen() : playlistScreen();
+  const screen = !sp.loggedIn() ? loginScreen() : game ? (useStage() ? hud() : gameScreen()) : playlist ? setupScreen() : playlistScreen();
   show(app, screen);
-  fly(app, game?.phase === 'reveal' ? revealedAt : 0);
+  fly(app, game?.phase === 'reveal' && !useStage() ? revealedAt : 0);
+  drawStage();
   broadcast();
 }
 
