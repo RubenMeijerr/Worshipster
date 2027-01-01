@@ -45,9 +45,8 @@ async function lookup(track) {
 }
 
 // Eén verzoek tegelijk, met pauze: MusicBrainz staat ongeveer één verzoek per seconde toe.
-export function resolveYear(track, useLookup) {
+export function resolveYear(track) {
   if (cache[track.id]) return Promise.resolve(cache[track.id]);
-  if (!useLookup) return Promise.resolve(track.year);
   if (!pending.has(track.id)) {
     const job = queue.then(() => lookup(track)).then(
       (year) => {

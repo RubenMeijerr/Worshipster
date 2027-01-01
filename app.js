@@ -10,7 +10,7 @@ const app = document.getElementById('app');
 const load = (key, fallback) => JSON.parse(localStorage.getItem(key) || 'null') ?? fallback;
 const save = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 
-const settings = { solo: true, names: ['Speler 1', 'Speler 2'], target: 10, jokers: 2, lookup: true, timer: 0, device: 'browser', ...load('gl.settings', {}) };
+const settings = { solo: true, names: ['Speler 1', 'Speler 2'], target: 10, jokers: 2, timer: 0, device: 'browser', ...load('gl.settings', {}) };
 let game = load('gl.game', null);
 if (game) { game.guesses ??= {}; game.named ??= []; }
 const PLACEHOLDER = /^(Team|Speler) (\d+)$/;
@@ -192,9 +192,6 @@ function setupScreen() {
       h('p', { class: 'hint' }, settings.device === 'browser'
         ? 'Staat je speaker er niet bij? Open daar Spotify en kies Vernieuwen.'
         : 'Let op: de Spotify-app op dat apparaat toont titel en artiest. Leg het scherm uit het zicht.'),
-      h('label', { class: 'check' },
-        h('input', { type: 'checkbox', checked: settings.lookup, onchange: (e) => update('lookup', e.target.checked) }),
-        h('span', {}, 'Zoek het originele jaar op bij MusicBrainz. Dat voorkomt verkeerde jaren bij remasters en verzamelalbums. Titel en artiest worden daarvoor naar MusicBrainz gestuurd.')),
       button(busy || 'Start het spel', startGame, { class: 'primary', disabled: Boolean(busy) })),
   ];
 }
@@ -366,7 +363,7 @@ function startGame() {
     const fresh = rules.createGame({ names: settings.names, target: settings.target, jokers: settings.jokers, deck: rules.shuffle(tracks) });
     busy = 'Beginjaren opzoeken…';
     render();
-    for (const team of fresh.teams) team.cards[0].year = await resolveYear(team.cards[0], settings.lookup);
+    for (const team of fresh.teams) team.cards[0].year = await resolveYear(team.cards[0]);
     game = fresh;
     newTurn();
   });
@@ -439,7 +436,7 @@ function newTurn() {
   stealing = null;
   save('gl.game', game);
   // Alvast opzoeken, zodat onthullen niet hoeft te wachten.
-  if (game.current) [game.current, ...game.deck.slice(0, 2)].forEach((t) => resolveYear(t, settings.lookup));
+  if (game.current) [game.current, ...game.deck.slice(0, 2)].forEach((t) => resolveYear(t));
   scrollTo(0, 0);
   render();
 }
@@ -486,7 +483,7 @@ function next() {
 
 const reveal = () => run('Jaar opzoeken…', async () => {
   setClock(0);
-  game.current.year = await resolveYear(game.current, settings.lookup);
+  game.current.year = await resolveYear(game.current);
   game.phase = 'reveal';
   game.named = game.teams.flatMap((_, i) => (guessIsRight(game.guesses[i], game.current) ? [i] : []));
   revealedAt = Date.now();
@@ -530,7 +527,7 @@ const listenScreen = (team) => [
   teamDial(team),
   h('div', { class: 'row' },
     button('Ander nummer (1 joker)', () => { rules.skip(game); newTurn(); }, { disabled: team.jokers < 1 || Boolean(busy) }),
-    button('Speelt niet af? Vervang gratis', () => { rules.replaceTrack(game); newTurn(); }, { class: 'quiet', disabled: Boolean(busy) })),
+    button('Nummer speelt niet? Sla over zonder joker', () => { rules.replaceTrack(game); newTurn(); }, { class: 'quiet', disabled: Boolean(busy) })),
   h('div', { class: 'bar' }, button(game.slot === null ? 'Kies eerst een plek' : `Zet vast: ${where(team.cards, game.slot)}`, lock, { class: 'primary', disabled: game.slot === null || Boolean(busy) })),
 ];
 

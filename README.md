@@ -21,6 +21,9 @@ De muziek speelt op het hoofdscherm. Houd dat open. De telefoons verbinden via d
 Kies op het playlistscherm **Iemand anders laten hosten** en stuur de link. Diegene heeft Spotify Premium nodig en moet bij User Management in je Spotify-app staan (maximaal 5 accounts).
 Medespelers kunnen in de wachtkamer ook een openbare playlist voorstellen, zonder in te loggen.
 
+## Jaartallen
+Spotify geeft het jaar van het album. Het spel zoekt daarom altijd het jaar van de eerste uitgave op bij MusicBrainz; titel en artiest worden daarvoor naar die site gestuurd. Lukt dat niet, dan telt het albumjaar.
+
 ## Spelregels
 - Speel ieder voor zich (elk een eigen tijdlijn) of in teams (samen één tijdlijn). Iedereen begint met één kaart. Luister en kies waar het nummer op je tijdlijn hoort.
 - Goed: je houdt de kaart. Wie als eerste het ingestelde aantal kaarten heeft, wint.

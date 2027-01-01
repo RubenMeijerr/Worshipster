@@ -30,12 +30,17 @@ let waiting = null; // tekenen dat tijdens het slepen binnenkwam
 // Vervangt het scherm, maar houdt scrollstand en cursor vast: op elk moment kan een telefoon iets veranderen.
 export function show(app, screen) {
   if (dragging) { waiting = [app, screen]; return; }
-  const scroll = app.querySelector('.dial')?.scrollLeft ?? 0;
+  const scroll = [...app.querySelectorAll('.dial')].map((d) => d.scrollLeft);
   const old = app.contains(document.activeElement) && document.activeElement.id ? document.activeElement : null;
   const sel = old?.tagName === 'INPUT' && old.type === 'text' ? [old.selectionStart, old.selectionEnd] : null;
   app.replaceChildren(...screen.flat(Infinity).filter(Boolean));
-  const dialEl = app.querySelector('.dial');
-  if (dialEl) dialEl.scrollLeft = scroll;
+  app.querySelectorAll('.dial').forEach((d, i) => {
+    d.scrollLeft = scroll[i] ?? 0;
+    // Een geplaatste kaart altijd in beeld houden.
+    const piece = d.querySelector('.piece')?.getBoundingClientRect();
+    const view = d.getBoundingClientRect();
+    if (piece && (piece.left < view.left || piece.right > view.right)) d.scrollLeft += piece.left + piece.width / 2 - view.left - view.width / 2;
+  });
   const same = old && document.getElementById(old.id);
   if (same) {
     same.focus({ preventScroll: true });
@@ -86,10 +91,10 @@ function dragStart(event, list, canPick, pick) {
       document.body.append(ghost);
       source.classList.add('lifted');
       scroller = setInterval(() => { // aan de rand van het scherm schuift de tijdlijn mee
-        const edge = 90;
-        window.scrollBy(0, at.y < edge ? -12 : at.y > innerHeight - edge ? 12 : 0);
+        const edge = 56;
+        window.scrollBy(0, at.y < edge ? -8 : at.y > innerHeight - edge ? 8 : 0);
         const r = list.getBoundingClientRect();
-        list.scrollBy(at.x < r.left + edge ? -12 : at.x > r.right - edge ? 12 : 0, 0);
+        if (at.y > r.top - 20 && at.y < r.bottom + 40) list.scrollBy(at.x < r.left + edge ? -7 : at.x > r.right - edge ? 7 : 0, 0);
         find();
       }, 16);
     }

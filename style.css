@@ -34,8 +34,6 @@ code { display: block; background: var(--glass); color: var(--lamp); padding: .5
 
 label { display: block; font-weight: 600; margin-bottom: .25rem; }
 input, select { font: inherit; color: inherit; width: 100%; min-width: 0; min-height: 3rem; padding: .4rem .8rem; background: var(--glass); border: 1px solid var(--line); border-radius: .5rem; }
-.check { display: flex; gap: .7rem; font-weight: 400; margin: 1rem 0; align-items: flex-start; }
-.check input { width: 1.5rem; min-height: 1.5rem; flex: none; accent-color: var(--lamp); margin: 0; }
 fieldset { border: 0; padding: 0; margin: 0 0 1.25rem; }
 legend { font-weight: 600; padding: 0; margin-bottom: .25rem; }
 details { margin-top: 2rem; }
@@ -155,17 +153,14 @@ button[aria-pressed=true] { background: var(--text); color: var(--ink); }
 #toast { position: fixed; inset: 1rem 1rem auto; margin: auto; max-width: 34rem; background: var(--text); color: var(--ink); border-radius: .5rem; padding: .9rem 1.1rem; z-index: 5; }
 
 @media (max-width: 44rem) {
-  .dial { flex-direction: column; padding: .8rem .8rem .8rem 1.5rem;
-    background: repeating-linear-gradient(#ffc76688 0 1px, transparent 1px 12px) 0 0 / .7rem 100% no-repeat, radial-gradient(120% 70% at 100% 50%, #6b4a1799, transparent), var(--glass); }
-  .card { flex: none; display: flex; gap: .7rem; align-items: center; padding: .4rem; }
-  .card .cover { width: 3.4rem; }
-  .card b { margin: 0; flex: none; }
-  .what { min-width: 0; }
-  .what > * { -webkit-line-clamp: 1; }
-  .slot { flex: 0 0 .5rem; }
-  .slot.open, .slot.filled { flex: none; max-width: none; padding: .35rem 0; }
-  .slot.open button { min-height: 2.9rem; }
-  .slot .piece { flex-direction: row; justify-content: flex-start; text-align: left; }
+  .dial { padding: 1.3rem .6rem .8rem; overscroll-behavior-x: contain; }
+  .card { flex-basis: 6.4rem; padding: .4rem; }
+  .card b { font-size: 2rem; margin: .3rem 0 .15rem; }
+  .what { font-size: .9375rem; }
+  .slot { flex-basis: .5rem; }
+  .slot.open { flex-basis: 4.6rem; padding: 0 .25rem; }
+  .slot.filled { flex-basis: 6.9rem; padding: 0 .25rem; }
+  .slot .piece { gap: .4rem; font-size: 1rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before { animation: none !important; }
