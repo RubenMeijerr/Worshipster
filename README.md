@@ -17,8 +17,12 @@ Zet GitHub Pages aan (Settings > Pages, branch `main`) en voeg `https://rubenmei
 Kies bij het instellen **Laat spelers meedoen**. Anderen scannen de QR-code of vullen de code in; zij hebben geen Spotify nodig.
 De muziek speelt op het hoofdscherm. Houd dat open. De telefoons verbinden via de gratis openbare server van PeerJS.
 
+## Iemand anders laten hosten
+Kies op het playlistscherm **Iemand anders laten hosten** en stuur de link. Diegene heeft Spotify Premium nodig en moet bij User Management in je Spotify-app staan (maximaal 5 accounts).
+Medespelers kunnen in de wachtkamer ook een openbare playlist voorstellen, zonder in te loggen.
+
 ## Spelregels
-- Elk team begint met één kaart. Luister en kies waar het nummer op je tijdlijn hoort.
+- Speel ieder voor zich (elk een eigen tijdlijn) of in teams (samen één tijdlijn). Iedereen begint met één kaart. Luister en kies waar het nummer op je tijdlijn hoort.
 - Goed: je houdt de kaart. Wie als eerste het ingestelde aantal kaarten heeft, wint.
 - Een joker gebruik je om een nummer over te slaan of om te kapen: je kiest een andere plek op de tijdlijn van het team aan de beurt.
 - Alle teams mogen titel en artiest raden. Allebei goed: één joker erbij (maximaal 5).

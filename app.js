@@ -1,9 +1,8 @@
 import * as sp from './spotify.js';
 import * as rules from './game.js';
-import { CLIENT_ID } from './config.js';
 import { guessIsRight } from './guess.js';
 import { hostRoom, newCode, cleanCode } from './net.js';
-import { h, button, header, toast, show, dial, scores, verdictText, winText, tint, timer, tuner, elapsed, winLights } from './ui.js';
+import { h, button, header, toast, show, dial, where, miniLines, scores, verdictText, winText, tint, timer, tuner, elapsed, winLights } from './ui.js';
 import qrcode from './vendor/qrcode.mjs';
 import { resolveYear, saveYear } from './years.js';
 
@@ -11,9 +10,23 @@ const app = document.getElementById('app');
 const load = (key, fallback) => JSON.parse(localStorage.getItem(key) || 'null') ?? fallback;
 const save = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 
-const settings = { names: ['Team 1', 'Team 2'], target: 10, jokers: 2, lookup: true, timer: 0, device: 'browser', ...load('gl.settings', {}) };
+const settings = { solo: true, names: ['Speler 1', 'Speler 2'], target: 10, jokers: 2, lookup: true, timer: 0, device: 'browser', ...load('gl.settings', {}) };
 let game = load('gl.game', null);
 if (game) { game.guesses ??= {}; game.named ??= []; }
+const PLACEHOLDER = /^(Team|Speler) (\d+)$/;
+const MAX_TEAMS = 12;
+const kind = () => (settings.solo ? 'Speler' : 'Team');
+const renamePlaceholders = () => { settings.names = settings.names.map((n) => n.replace(PLACEHOLDER, `${kind()} $2`)); };
+renamePlaceholders();
+
+// Uitnodiging om te hosten: de link bevat de (niet geheime) Client ID, zodat je alleen hoeft in te loggen.
+const invite = new URLSearchParams(location.search).get('app');
+if (/^[0-9a-f]{32}$/i.test(invite ?? '')) {
+  if (invite !== sp.getClientId()) { sp.logout(); localStorage.setItem('gl.client', invite); }
+  history.replaceState(null, '', sp.redirectUri);
+}
+
+let suggestion = null; // playlist die een speler voorstelt { playlist, by }
 let playlists = null;
 let playlist = null;
 let devices = [];
@@ -51,6 +64,7 @@ const update = (key, value) => { settings[key] = value; save('gl.settings', sett
 /* ---------- Schermen ---------- */
 
 function loginScreen() {
+  const known = sp.getClientId();
   const input = h('input', { id: 'client', value: sp.getClientId(), autocomplete: 'off', spellcheck: 'false', required: true });
   const submit = (e) => {
     e.preventDefault();
@@ -67,15 +81,15 @@ function loginScreen() {
       location.hostname === 'localhost' && h('p', { class: 'warn' }, 'Spotify accepteert “localhost” niet. ',
         h('a', { href: location.href.replace('localhost', '127.0.0.1') }, 'Open het spel via 127.0.0.1')),
       h('form', { onsubmit: submit }, h('label', { for: 'client' }, 'Client ID'), input,
-        h('button', { class: CLIENT_ID ? '' : 'primary' }, CLIENT_ID ? 'Inloggen met eigen app' : 'Inloggen met Spotify')),
+        h('button', { class: known ? '' : 'primary' }, known ? 'Inloggen met eigen app' : 'Inloggen met Spotify')),
   ];
   return [
     header(),
     h('section', { class: 'narrow' },
       h('h2', {}, 'Hoor het nummer, vind het jaar'),
       h('p', {}, 'Een muziekspel met je eigen Spotify-playlist. Je hebt Spotify Premium nodig.'),
-      CLIENT_ID
-        ? [button('Inloggen met Spotify', () => run('Naar Spotify…', () => sp.login(CLIENT_ID)), { class: 'primary' }),
+      known
+        ? [button('Inloggen met Spotify', () => run('Naar Spotify…', () => sp.login(known)), { class: 'primary' }),
           h('details', {}, h('summary', {}, 'Eigen Spotify-app gebruiken'), ownApp)]
         : ownApp,
       h('form', { class: 'join', onsubmit: (e) => {
@@ -128,6 +142,7 @@ function playlistScreen() {
         h('form', { onsubmit: (e) => { e.preventDefault(); openLink(link.value); } },
           h('label', { for: 'link' }, 'Of plak een link'), h('div', { class: 'row' }, link, h('button', {}, 'Open')))),
       busy ? h('p', { class: 'busy' }, busy) : null,
+      hostInvite(),
       playlists?.length === 0 && h('p', {}, 'Je hebt nog geen playlists. Plak hierboven een link.'),
       list),
   ];
@@ -149,15 +164,20 @@ function setupScreen() {
     header(button('Andere playlist', () => { playlist = null; render(); })),
     h('section', { class: 'narrow' },
       h('h2', {}, playlist.name),
+      suggestion && h('div', { class: 'warn plain' }, h('p', {}, `${suggestion.by} stelt “${suggestion.playlist.name}” voor${suggestion.playlist.total ? ` (${suggestion.playlist.total} nummers)` : ''}.`),
+        h('div', { class: 'row' }, button('Gebruik deze', () => { playlist = suggestion.playlist; suggestion = null; render(); }, { class: 'primary' }), button('Nee', () => { suggestion = null; render(); }))),
+      h('div', { class: 'row modes', role: 'group', 'aria-label': 'Speelwijze' },
+        [[true, 'Ieder voor zich'], [false, 'In teams']].map(([solo, label]) => button(label, () => { update('solo', solo); renamePlaceholders(); fixNames(); render(); }, { 'aria-pressed': String(settings.solo === solo), disabled: Boolean(busy) }))),
+      h('p', { class: 'hint' }, settings.solo ? 'Elke speler heeft een eigen tijdlijn.' : 'Elk team deelt één tijdlijn. Meerdere telefoons kunnen bij hetzelfde team horen.'),
       h('fieldset', { disabled: Boolean(busy) },
-        h('legend', {}, 'Teams of spelers'),
+        h('legend', {}, settings.solo ? 'Spelers' : 'Teams'),
         settings.names.map((name, i) => h('div', { class: 'row' },
           h('input', { id: `team-${i}`, type: 'text', value: name, maxlength: 24, 'aria-label': `Naam ${i + 1}`,
             oninput: (e) => { settings.names[i] = e.target.value; broadcast(); },
             onchange: (e) => { fixNames(); e.target.value = settings.names[i]; broadcast(); } }),
           players(i) > 0 && h('small', {}, players(i) === 1 ? '1 telefoon' : `${players(i)} telefoons`),
           settings.names.length > 1 && button('Weg', () => removeTeam(i), { 'aria-label': `Verwijder ${name}` }))),
-        settings.names.length < 8 && button('Team toevoegen', () => { settings.names.push(`Team ${settings.names.length + 1}`); fixNames(); render(); })),
+        settings.names.length < MAX_TEAMS && button(`${kind()} toevoegen`, () => { settings.names.push(`${kind()} ${settings.names.length + 1}`); fixNames(); render(); })),
       roomPanel(),
       h('div', { class: 'cols' }, number('target', 'Kaarten om te winnen', 3, 20), number('jokers', 'Jokers bij de start', 0, rules.MAX_JOKERS),
         h('div', {}, h('label', { for: 'limit' }, 'Tijd per beurt'),
@@ -187,7 +207,7 @@ const players = (team) => (room?.net ? [...room.net.conns].filter((c) => c.team 
 function fixNames() {
   const seen = new Set();
   settings.names = settings.names.map((raw, i) => {
-    const base = raw.trim() || `Team ${i + 1}`;
+    const base = raw.trim() || `${kind()} ${i + 1}`;
     let name = base;
     for (let n = 2; seen.has(name.toLowerCase()); n++) name = `${base} ${n}`;
     seen.add(name.toLowerCase());
@@ -250,7 +270,10 @@ function roomPanel() {
 
 // Wat telefoons te zien krijgen. Het huidige nummer gaat pas mee na de onthulling.
 function viewFor(team) {
-  const view = { you: team, lobby: !game, busy: Boolean(busy), playing };
+  const names = game ? game.teams.map((t) => t.name) : settings.names;
+  // In teams mag je altijd aansluiten; speel je alleen, dan kun je alleen je eigen plek terugpakken.
+  const free = names.filter((n, i) => (settings.solo ? game && !players(i) : true));
+  const view = { you: team, lobby: !game, solo: settings.solo, free, busy: Boolean(busy), playing };
   if (!game) return { ...view, key: 'lobby', teams: settings.names.map((name) => ({ name })) };
   const shown = game.phase === 'reveal';
   const t = game.current;
@@ -258,7 +281,7 @@ function viewFor(team) {
     ...view,
     key: `${game.turn}-${game.deck.length}`,
     target: game.target, turn: game.turn, phase: game.phase, slot: game.slot, steal: game.steal, winners: game.winners,
-    teams: game.teams.map(({ name, jokers, cards }) => ({ name, jokers, cards: cards.map(({ year, title, artist }) => ({ year, title, artist })) })),
+    teams: game.teams.map(({ name, jokers, cards }) => ({ name, jokers, cards: cards.map(({ year, title, artist, image }) => ({ year, title, artist, image })) })),
     track: shown ? { year: t.year, title: t.title, artist: t.artist, image: t.image } : null,
     winner: shown ? rules.cardWinner(game) : null,
     named: shown ? game.named : [],
@@ -279,14 +302,17 @@ function joinTeam(conn, rawName, back) {
   const name = String(rawName ?? '').trim().slice(0, 24);
   const names = game ? game.teams.map((t) => t.name) : settings.names;
   let i = names.findIndex((n) => n.toLowerCase() === name.toLowerCase());
+  if (settings.solo && i >= 0 && conn.team !== i && players(i)) {
+    if (!back) return conn.send({ type: 'error', text: 'Die naam is al bezet. Kies een andere.' });
+  }
   if (i < 0 && !game && name && !busy) {
     // Eerst een ongebruikte "Team 1"-plek vullen, anders een team erbij.
-    i = names.findIndex((n, k) => /^Team \d+$/.test(n) && !players(k));
-    if (i < 0 && names.length < 8) i = names.length;
+    i = names.findIndex((n, k) => PLACEHOLDER.test(n) && !players(k));
+    if (i < 0 && names.length < MAX_TEAMS) i = names.length;
     if (i >= 0) { names[i] = name; fixNames(); }
   }
   if (i < 0) {
-    if (!back) conn.send({ type: 'error', text: game ? 'Het spel is al bezig. Sluit je aan bij een team.' : 'Er is nu geen plek. Sluit je aan bij een team.' });
+    if (!back) conn.send({ type: 'error', text: game ? 'Het spel is al bezig. Meedoen kan bij het volgende spel.' : 'Er is nu geen plek vrij.' });
     return;
   }
   conn.team = i;
@@ -297,6 +323,7 @@ function onPhone(conn, msg) {
   if (msg.type === 'guess') return takeGuess(conn.team, msg.guess);
   if (msg.type === 'join') joinTeam(conn, msg.name, msg.back);
   else if (msg.type === 'leave' && !game) conn.team = null;
+  else if (msg.type === 'playlist') return suggest(conn, msg.link);
   else if (game && conn.team != null && !busy) {
     const myTurn = conn.team === game.turn;
     const size = game.teams[game.turn].cards.length;
@@ -321,6 +348,10 @@ function onPhone(conn, msg) {
 
 function startGame() {
   fixNames();
+  // Lege plekken vallen weg zodra er telefoons meedoen; anders krijgt niemand een beurt.
+  if (settings.names.some((_, i) => players(i))) {
+    for (let i = settings.names.length - 1; i >= 0; i--) if (PLACEHOLDER.test(settings.names[i]) && !players(i)) removeTeam(i);
+  }
   // Meteen in de klik verbinden, zodat de speler klaar is bij de eerste beurt.
   sp.warmUp(settings.device).catch((err) => toast(err.message));
   run('Nummers ophalen…', async () => {
@@ -339,6 +370,30 @@ function startGame() {
     game = fresh;
     newTurn();
   });
+}
+
+async function suggest(conn, link) {
+  const id = sp.parsePlaylistId(String(link ?? '').slice(0, 300));
+  const answer = (type, text) => conn.open && conn.send({ type, text });
+  if (game || conn.team == null) return;
+  if (!id) return answer('error', 'Dit is geen link naar een Spotify-playlist.');
+  const by = settings.names[conn.team];
+  try {
+    suggestion = { playlist: await sp.getPlaylist(id), by };
+    answer('info', `“${suggestion.playlist.name}” is voorgesteld aan de host.`);
+    render();
+  } catch {
+    answer('error', 'De host kan deze playlist niet openen. Is hij openbaar?');
+  }
+}
+
+function hostInvite() {
+  const url = `${sp.redirectUri}?app=${sp.getClientId()}`;
+  return h('details', {}, h('summary', {}, 'Iemand anders laten hosten'),
+    h('p', {}, 'Stuur deze link. Diegene logt in met een eigen Spotify Premium-account en kiest een eigen playlist.'),
+    h('code', {}, url),
+    button('Kopieer link', () => navigator.clipboard.writeText(url).then(() => toast('Link gekopieerd.'), () => toast('Kopiëren lukt niet. Selecteer de link hierboven.'))),
+    h('p', { class: 'hint' }, 'Voeg het account eerst toe bij User Management in het Spotify-dashboard. Spotify staat maximaal 5 accounts toe.'));
 }
 
 // Iedereen mag raden tot de onthulling. Wordt tijdens het typen verstuurd.
@@ -451,13 +506,15 @@ function quit() {
 }
 
 function teamDial(team) {
-  const picking = (game.phase === 'listen' || stealing !== null) && !busy;
-  return dial(team.cards, {
-    mine: game.slot, mineName: team.name, mineTeam: game.teams.indexOf(team),
-    steal: game.steal?.slot, stealName: game.steal && game.teams[game.steal.team].name, stealTeam: game.steal?.team,
-    canPick: (i) => picking && !(stealing !== null && i === game.slot),
-    pick: chooseSlot,
-  });
+  const turn = game.teams.indexOf(team);
+  const mark = (slot, i) => ({ slot, name: game.teams[i].name, team: i });
+  const marks = [];
+  let piece = null;
+  if (game.phase === 'listen') piece = mark(game.slot, turn);
+  else if (game.slot !== null) marks.push(mark(game.slot, turn));
+  if (game.steal) marks.push(mark(game.steal.slot, game.steal.team));
+  else if (stealing !== null) piece = mark(null, stealing);
+  return dial(team.cards, { piece, marks, canPick: (i) => !busy && (stealing === null || i !== game.slot), pick: chooseSlot });
 }
 
 const playButton = (props = {}) => button(playing ? 'Pauze' : 'Speel af', () => togglePlay(false), { disabled: Boolean(busy), ...props });
@@ -467,14 +524,14 @@ const listenScreen = (team) => [
   h('div', { class: 'panel tune' }, bigPlay(),
     h('div', {}, timer(left),
       h('h2', {}, h('span', { class: 'team', style: tint(game.turn) }, team.name), ', waar hoort dit nummer?'),
-      h('p', {}, game.slot === null ? 'Luister en kies een plek op je tijdlijn.' : 'Plek gekozen. Je kunt nog wisselen.'),
+      h('p', {}, 'Luister en zet de kaart op de goede plek.'),
       started && button('Vanaf het begin', () => togglePlay(true), { class: 'quiet' }))),
   h('h3', {}, `Tijdlijn van ${team.name}`),
   teamDial(team),
   h('div', { class: 'row' },
     button('Ander nummer (1 joker)', () => { rules.skip(game); newTurn(); }, { disabled: team.jokers < 1 || Boolean(busy) }),
     button('Speelt niet af? Vervang gratis', () => { rules.replaceTrack(game); newTurn(); }, { class: 'quiet', disabled: Boolean(busy) })),
-  h('div', { class: 'bar' }, button('Zet vast', lock, { class: 'primary', disabled: game.slot === null || Boolean(busy) })),
+  h('div', { class: 'bar' }, button(game.slot === null ? 'Kies eerst een plek' : `Zet vast: ${where(team.cards, game.slot)}`, lock, { class: 'primary', disabled: game.slot === null || Boolean(busy) })),
 ];
 
 function stealScreen(team) {
@@ -484,6 +541,7 @@ function stealScreen(team) {
       h('div', {}, timer(left),
         h('h2', {}, stealing !== null ? `${game.teams[stealing].name}, kies een andere plek` : thief ? `${thief.name} kaapt mee` : 'Wil iemand kapen?'),
         h('p', {}, `${game.slot === null ? `${team.name} koos geen plek. ` : ''}Kapen kost 1 joker. Zat ${team.name} fout en jij goed, dan is de kaart van jou.`),
+        game.steal && button('Toch niet kapen', () => { game.steal = null; save('gl.game', game); render(); }, { class: 'quiet', disabled: Boolean(busy) }),
         !game.steal && h('div', { class: 'row' }, game.teams.map((t, i) => rules.canSteal(game, i) &&
           button(`${t.name} kaapt`, () => { stealing = stealing === i ? null : i; render(); }, { 'aria-pressed': String(stealing === i), disabled: Boolean(busy) }))))),
     h('h3', {}, `Tijdlijn van ${team.name}`),
@@ -543,7 +601,8 @@ function gameScreen() {
     return [header(), winLights(game.winners), h('h2', { class: 'big' }, winText(game.winners, game.teams)),
       !game.current && h('p', {}, 'Alle nummers uit de playlist zijn op.'),
       scores(game.teams, game.target, -1),
-      game.winners.map((i) => teamDial(game.teams[i])),
+      game.winners.map((i) => dial(game.teams[i].cards)),
+      miniLines(game.teams, game.winners),
       h('div', { class: 'bar' }, button('Nieuw spel', quit, { class: 'primary' }))];
   }
   const screen = { listen: listenScreen, steal: stealScreen, reveal: revealScreen }[game.phase];
@@ -552,6 +611,7 @@ function gameScreen() {
     showRoom && roomPanel(),
     scores(game.teams, game.target, game.turn),
     screen(game.teams[game.turn]),
+    miniLines(game.teams, [game.turn]),
   ];
 }
 
